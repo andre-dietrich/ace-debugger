@@ -18,14 +18,16 @@ import type {
 export const toRow = (line: number) => line - 1
 export const toLine = (row: number) => row + 1
 
-/** How long the end of the program is awaited after `terminate`. */
-const STOP_TIMEOUT = 1000
+/** How long the end of the program is awaited after `terminate`, longer than the adapters wait themselves. */
+const STOP_TIMEOUT = 2000
 
 export type ControllerEvents = {
   stateChange: SessionState
   stopped: StoppedInfo
   continued: void
   terminated: void
+  /** the program is still at the position of the last `stopped` */
+  resumeFailed: void
   frameSelected: { frameId: number; scopes: Scope[] }
   output: OutputEvent
   /** a failed request, as text for the user; it is also sent as output */
@@ -57,6 +59,7 @@ export class DebugController {
   private readonly labels: Labels
   private readonly unsubscribe: () => void
 
+  private isDestroyed = false
   private wasReadOnly = false
   private launching: Promise<Failure | null> | null = null
   private stopping: Promise<void> | null = null
@@ -89,7 +92,7 @@ export class DebugController {
 
   async start(): Promise<void> {
     if (this.isActive) await this.stop()
-    if (this.isActive) return // a second start was faster
+    if (this.isActive || this.isDestroyed) return // e.g. a second start was faster
 
     const { session } = this.editor
     this.store.set(this.store.rows.filter(row => row < session.getLength()))
@@ -154,12 +157,14 @@ export class DebugController {
     if (position === this.position) {
       this.setState('stopped')
       this.markSelected()
+      this.events.emit('resumeFailed', undefined)
     }
     this.report(failure.error)
   }
 
   destroy(): void {
     const { adapter, isActive, launching } = this
+    this.isDestroyed = true
     this.unsubscribe()
     this.launching = null
     if (isActive) this.end()

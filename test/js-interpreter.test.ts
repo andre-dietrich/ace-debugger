@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createJsInterpreterAdapter, type JsInterpreterOptions } from '../src/adapters/js-interpreter'
 import type { DebugAdapter, DebugEvent, Variable } from '../src/types'
 
@@ -139,6 +139,41 @@ describe('breakpoints', () => {
     expect(values).toEqual(['0', '1', '2', '3'])
   })
 
+  const hits = async (code: string, line: number) => {
+    await launch(code, line)
+    let count = 0
+    for (;;) {
+      await adapter.continue()
+      await new Promise(r => setTimeout(r, 5))
+      const last = events[events.length - 1]
+      if (last.event !== 'stopped') return count
+      expect(last.reason).toBe('breakpoint')
+      count++
+    }
+  }
+
+  it.each([
+    ['a callback with one line', '0;\n[1, 2, 3].forEach(function (x) {\n  x + 1;\n});', 3, 3],
+    ['for in', 'var n = 0;\nfor (var k in { a: 1, b: 2, c: 3 }) {\n  n++;\n}', 3, 3],
+    ['for (;;)', 'var i = 0;\nfor (;;) {\n  if (++i > 2) break;\n}', 3, 3],
+    ['two calls in one line', 'function id(x) {\n  return x;\n}\n0;\nid(1) + id(2);', 2, 2],
+    ['recursion', 'function fib(n) {\n  return n < 2 ? n : fib(n - 1) + fib(n - 2);\n}\n0;\nfib(4);', 2, 9],
+    ['a loop in one line', '0;\nfor (var i = 0; i < 3; i++) i;', 2, 4],
+    ['two statements in one line, with calls', 'function f() {\n  return 1;\n}\n0;\nf(); f();', 5, 1],
+  ])('hits every pass: %s', async (_, code, line, expected) => {
+    expect(await hits(code, line)).toBe(expected)
+  })
+
+  it('steps through every pass of a loop', async () => {
+    await launch('var n = 0;\nfor (var k in { a: 1, b: 2 }) {\n  n++;\n}\nn;')
+    const lines = []
+    for (let i = 0; i < 4; i++) {
+      await go('next')
+      lines.push((await adapter.stackTrace())[0].line)
+    }
+    expect(lines).toEqual([2, 3, 3, 5])
+  })
+
   it('moves to the next line with code', async () => {
     await launch('var a = 1;\n\n// nothing\nvar b = 2;\n')
     expect(await adapter.setBreakpoints([{ line: 1 }, { line: 2 }, { line: 5 }])).toEqual([
@@ -240,6 +275,41 @@ describe('output and end', () => {
     expect(show(await scope('Local'))).toEqual({ n: '1' })
     await adapter.next()
     await until('terminated')
+  })
+
+  it('does not confuse an error with an older one that was caught', async () => {
+    create({
+      globals: (i, g) =>
+        i.setProperty(g, 'fail', i.createNativeFunction(() => {
+          throw new Error('native')
+        })),
+    })
+    await launch('function risky() {\n  throw 1;\n}\ntry {\n  risky();\n} catch (e) {}\nfail();')
+    expect((await go('continue')).description).toContain('native')
+    expect(await trace()).toEqual(['(program):7'])
+  })
+
+  it('prints cyclic objects', async () => {
+    await launch('var a = {};\na.a = a;\nconsole.log(a);')
+    await adapter.continue()
+    await until('terminated')
+    expect(output()).toEqual([['stdout', '{…}\n']])
+  })
+
+  it('is fast enough for long loops', async () => {
+    await launch('for (var i = 0; i < 30000; i++) {}')
+    const pauses = vi.spyOn(globalThis, 'setTimeout')
+    const done = new Promise<void>(resolve => adapter.onEvent(e => e.event === 'terminated' && resolve()))
+    await adapter.continue()
+    await done
+    expect(pauses.mock.calls.length).toBeLessThan(60)
+    pauses.mockRestore()
+  })
+
+  it('has no wrong name for anonymous callbacks', async () => {
+    await launch('[1].forEach(function () {\n  0;\n});', 2)
+    await go('continue')
+    expect((await trace())[0]).toBe('anonymous:2')
   })
 
   it('does not run out of memory in an endless recursion', async () => {

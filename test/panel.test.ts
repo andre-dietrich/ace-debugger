@@ -112,6 +112,13 @@ describe('Panel', () => {
     expect(value('x')).toBe('99')
   })
 
+  it('stays usable after a step that the adapter rejects', async () => {
+    adapter.stepOut.mockRejectedValueOnce(new Error('outermost frame'))
+    await controller.stepOut()
+    await expand('Global')
+    expect(value('list')).toBe('Array(1)')
+  })
+
   it('switches the frame', async () => {
     frames()[1].click()
     await settle()

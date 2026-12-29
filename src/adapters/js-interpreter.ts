@@ -5,8 +5,8 @@ import type { Breakpoint, DebugAdapter, DebugEvent, Scope, SourceBreakpoint, Sta
 export type { Interpreter, InterpreterObject }
 
 export type JsInterpreterOptions = {
-  /** steps until the page gets its turn */
-  stepsPerYield?: number
+  /** milliseconds until the page gets its turn */
+  timeSlice?: number
   /** shown entries of an array or object */
   maxChildren?: number
   /** calls until an endless recursion is reported */
@@ -19,10 +19,15 @@ const JsInterpreter: InterpreterConstructor = untyped
 
 type Mode = 'entry' | 'next' | 'stepIn' | 'stepOut' | 'continue'
 
+/** The statements that have started since the program came to the line. */
+type Visit = { line: number; nodes: Set<AstNode> }
+
 /** The stack where the program has stopped; `calls` are the indexes of the calling states. */
 type Snapshot = { stack: State[]; calls: number[] }
 
 const MAX_FRAMES = 100
+/** steps between two looks at the clock */
+const STEPS_PER_CHECK = 200
 const COMPLETION_THROW = 4
 const HIDDEN = new Set(['arguments', 'this'])
 
@@ -96,17 +101,20 @@ class Run {
   private calls: number[] = []
   /** stack at the last `throw`, the interpreter unwinds it before it reports the error */
   private thrown: (Snapshot & { value: unknown }) | null = null
+  /** the error of a `throw` that nobody has caught */
+  private uncaught: unknown
   private snapshot: Snapshot = { stack: [], calls: [] }
   private references: InterpreterObject[] = []
   private lines: number[]
   private functions: Analysis['functions']
   private breakpoints = new Set<number>()
-  private last: { line: number; depth: number } = { line: 0, depth: 0 }
+  /** the line where every active call is, the index is its depth */
+  private visits: Visit[] = []
   private hasFailed = false
 
   constructor(
     code: string,
-    private options: Required<Pick<JsInterpreterOptions, 'stepsPerYield' | 'maxChildren' | 'maxDepth'>>,
+    private options: Required<Pick<JsInterpreterOptions, 'timeSlice' | 'maxChildren' | 'maxDepth'>>,
     init: (interpreter: Interpreter, global: InterpreterObject) => void,
     private builtins: Set<string>,
     private emit: (event: DebugEvent) => void
@@ -124,7 +132,12 @@ class Run {
       // an error that passes a `finally` is thrown again
       if (type === COMPLETION_THROW && this.thrown?.value !== value)
         this.thrown = { stack: [...this.stack], calls: [...this.calls], value }
-      unwind.call(interpreter, type, value, label)
+      try {
+        unwind.call(interpreter, type, value, label)
+      } catch (error) {
+        this.uncaught = error
+        throw error
+      }
     }
   }
 
@@ -143,6 +156,7 @@ class Run {
     if (this.hasFailed) return this.end()
     const start = { line: this.line(this.stack.length), depth: this.calls.length }
     this.isPaused = false
+    let sliceEnd = Date.now() + this.options.timeSlice
 
     for (let steps = 1; !this.isEnded; steps++) {
       const { length } = this.stack
@@ -155,18 +169,17 @@ class Run {
       }
       if (!isRunning) return this.end()
       this.updateCalls(length)
-      if (this.calls.length > this.options.maxDepth) {
-        this.thrown = null // an older error, that was caught
+      if (this.calls.length > this.options.maxDepth)
         return this.fail(new RangeError('Maximum call stack size exceeded'))
-      }
 
       const reason = this.stopReason(mode, start, length)
       if (reason) return this.stop(reason)
 
       // a timer or an asynchronous function of the host is awaited
       const isWaiting = this.interpreter.paused_ || (top === this.stack[this.stack.length - 1] && top.node.type === 'Program' && top.done)
-      if (isWaiting || steps % this.options.stepsPerYield === 0) {
+      if (isWaiting || (steps % STEPS_PER_CHECK === 0 && Date.now() >= sliceEnd)) {
         await new Promise(resolve => setTimeout(resolve))
+        sliceEnd = Date.now() + this.options.timeSlice
         if (this.isPaused && !this.isEnded) return this.stop('pause')
       }
     }
@@ -187,7 +200,10 @@ class Run {
     const caller = stack[previousLength - 1]
     const isUserCall = caller.doneExec_ && caller.func_?.node && isUserCode(caller.func_.node)
     const isTimer = caller.node.type === 'Program' && caller.done
-    if (isUserCall || isTimer) calls.push(previousLength - 1)
+    if (isUserCall || isTimer) {
+      calls.push(previousLength - 1)
+      this.visits.length = calls.length
+    }
   }
 
   private stopReason(mode: Mode, start: { line: number; depth: number }, previousLength: number) {
@@ -195,7 +211,6 @@ class Run {
     const depth = this.calls.length
     if (depth < start.depth && mode !== 'continue') {
       // back in the middle of the calling statement
-      this.last = { line: this.line(stack.length), depth }
       return 'step'
     }
     if (stack.length <= previousLength) return null
@@ -203,13 +218,16 @@ class Run {
     const { node } = stack[stack.length - 1]
     if (!isUserCode(node) || !(isStatement(node) || isLoopHeader(node, stack[stack.length - 2]?.node))) return null
     const { line } = node.loc!.start
-    const isNew = line !== this.last.line || depth !== this.last.depth
-    this.last = { line, depth }
+    // a line is entered again when one of its statements starts a second time
+    const visit = this.visits[depth]
+    const isNew = visit?.line !== line || visit.nodes.has(node)
+    if (isNew) this.visits[depth] = { line, nodes: new Set([node]) }
+    else visit.nodes.add(node)
 
     if (mode === 'entry') return 'entry'
     if (isNew && this.breakpoints.has(line)) return 'breakpoint'
-    if (mode === 'stepIn' && (depth > start.depth || line !== start.line)) return 'step'
-    if (mode === 'next' && depth === start.depth && line !== start.line) return 'step'
+    if (mode === 'stepIn' && (depth > start.depth || isNew)) return 'step'
+    if (mode === 'next' && depth === start.depth && isNew) return 'step'
     return null
   }
 
@@ -224,7 +242,7 @@ class Run {
     const isError = error instanceof Error
     const text = isError ? `${error.name}: ${error.message}` : String(error)
     this.emit({ event: 'output', category: 'stderr', output: text + '\n' })
-    this.stop('exception', text, this.thrown ?? undefined)
+    this.stop('exception', text, (error === this.uncaught && this.thrown) || undefined)
   }
 
   // ---- position ----
@@ -251,7 +269,9 @@ class Run {
     return frames
   }
 
-  private functionName({ node: { callee } }: State, body: State): string {
+  private functionName({ node }: State, body: State): string {
+    // built-in functions call their callbacks from code that the user does not see
+    const callee = isUserCode(node) ? node.callee : null
     return this.functions.get(body.node) ?? callee?.name ?? callee?.property?.name ?? 'anonymous'
   }
 
@@ -311,7 +331,7 @@ class Run {
 
 /** Debugs JavaScript (ES5) in the browser with JS-Interpreter. */
 export function createJsInterpreterAdapter(options: JsInterpreterOptions = {}): DebugAdapter {
-  const { stepsPerYield = 2000, maxChildren = 100, maxDepth = 10000, globals } = options
+  const { timeSlice = 12, maxChildren = 100, maxDepth = 10000, globals } = options
   const listeners = new Set<(event: DebugEvent) => void>()
   const emit = (event: DebugEvent) => {
     for (const listener of [...listeners]) listener(event)
@@ -320,12 +340,15 @@ export function createJsInterpreterAdapter(options: JsInterpreterOptions = {}): 
   let run: Run | null = null
 
   function init(interpreter: Interpreter, global: InterpreterObject) {
-    const text = (value: unknown) =>
-      isObject(value) && !isFunction(value) && value.class !== 'Error'
-        ? (JSON.stringify(interpreter.pseudoToNative(value)) ?? preview(value))
-        : isObject(value)
-          ? preview(value)
-          : String(value)
+    const text = (value: unknown) => {
+      if (!isObject(value)) return String(value)
+      if (isFunction(value) || value.class === 'Error') return preview(value)
+      try {
+        return JSON.stringify(interpreter.pseudoToNative(value)) ?? preview(value)
+      } catch {
+        return preview(value) // refers to itself
+      }
+    }
     const print = (category: 'stdout' | 'stderr') =>
       interpreter.createNativeFunction((...values: unknown[]) =>
         emit({ event: 'output', category, output: values.map(text).join(' ') + '\n' })
@@ -352,7 +375,7 @@ export function createJsInterpreterAdapter(options: JsInterpreterOptions = {}): 
       run = null
       builtins ??= new Set(Object.keys(new JsInterpreter('', init).getGlobalScope().object.properties))
       try {
-        run = new Run(code, { stepsPerYield, maxChildren, maxDepth }, init, builtins, emit)
+        run = new Run(code, { timeSlice, maxChildren, maxDepth }, init, builtins, emit)
       } catch (error) {
         throw new Error(`${(error as Error).name}: ${(error as Error).message}`)
       }

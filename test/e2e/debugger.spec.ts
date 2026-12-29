@@ -60,6 +60,29 @@ test('keys work in the editor, which cannot be edited during a session', async (
   await expect(page.locator('.ace_content')).toContainText('x')
 })
 
+test('the buttons stay where they are', async ({ page }) => {
+  await page.getByRole('button', { name: 'Start' }).click()
+  await expect(status(page)).toHaveText(/line 5/)
+  const box = () => page.getByRole('button', { name: 'Step into' }).boundingBox()
+  const before = await box()
+  await gutter(page, 3).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(status(page)).toHaveText('Stopped at line 3 in square')
+  expect(await box()).toEqual(before)
+})
+
+test('breakpoints are visible next to compiler messages', async ({ page }) => {
+  await page.evaluate(() => {
+    ;(document.getElementById('editor') as any).env.editor.session.setAnnotations([{ row: 2, type: 'error', text: 'x' }])
+  })
+  await gutter(page, 3).click()
+  const cell = page.locator('.ace_gutter-cell.ace_error')
+  await expect(cell).toHaveClass(/acedbg-breakpoint/)
+  const dot = await cell.evaluate(e => getComputedStyle(e, '::after').backgroundColor)
+  expect(dot).toBe('rgb(209, 50, 43)')
+  await page.screenshot({ path: 'test-results/annotation.png' })
+})
+
 test('breakpoints follow inserted lines in real Ace', async ({ page }) => {
   await gutter(page, 3).click()
   await page.locator('.ace_content').click()

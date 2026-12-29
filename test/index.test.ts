@@ -76,6 +76,25 @@ describe('attachDebugger', () => {
     expect($('.acedbg-status')!.textContent).toBe('Program finished')
   })
 
+  it.each([
+    ['signal', undefined, 'Stopped at line 3 in square: signal'],
+    ['signal', 'SIGSEGV', 'Stopped at line 3 in square: SIGSEGV'],
+    ['breakpoint', 'Breakpoint 1', 'Stopped at line 3 in square'],
+  ])('tells unusual reasons: %s %s', async (reason, description, expected) => {
+    await attach().start()
+    adapter.emit({ event: 'stopped', reason, description })
+    await settle()
+    expect($('.acedbg-status')!.textContent).toBe(expected)
+  })
+
+  it('knows when it has stopped nowhere', async () => {
+    await attach().start()
+    adapter.frames = []
+    adapter.emit({ event: 'stopped', reason: 'pause' })
+    await settle()
+    expect($('.acedbg-status')!.textContent).toBe('Stopped')
+  })
+
   it('shows why a launch has failed', async () => {
     adapter.launch.mockRejectedValueOnce(new Error('syntax'))
     await attach().start()

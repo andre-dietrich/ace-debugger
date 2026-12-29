@@ -28,6 +28,7 @@ export class BreakpointStore {
   private unverified = new Set<number>()
   private drawn: number[] = []
   private session: AceSessionLike
+  private isDestroyed = false
   private stored = new WeakMap<AceSessionLike, number[]>()
 
   constructor(
@@ -42,7 +43,7 @@ export class BreakpointStore {
 
   set(rows: number[]): void {
     const next = normalize(rows)
-    if (next.join() === this.rows.join()) return
+    if (this.isDestroyed || next.join() === this.rows.join()) return
     this.rows = next
     this.draw()
     this.onChange([...next])
@@ -66,6 +67,7 @@ export class BreakpointStore {
   }
 
   destroy(): void {
+    this.isDestroyed = true
     this.rows = []
     this.draw()
     this.session.off('change', this.onEdit)

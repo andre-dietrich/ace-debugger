@@ -104,7 +104,7 @@ attachDebugger(editor, { adapter, keyboard: { stepIn: 'Alt-I', stepOut: 'Alt-O' 
 
 **JavaScript**, `ace-debugger/adapters/js-interpreter`: runs ES5 code in the browser with
 [JS-Interpreter](https://github.com/NeilFraser/JS-Interpreter), isolated from the page.
-Options: `globals(interpreter, global)` to add functions, `stepsPerYield`, `maxChildren`, `maxDepth`.
+Options: `globals(interpreter, global)` to add functions, `timeSlice`, `maxChildren`, `maxDepth`.
 
 **DAP**, `ace-debugger/adapters/dap`: connects to every debugger that speaks the
 [Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/), such as gdb.

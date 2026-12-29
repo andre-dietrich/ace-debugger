@@ -37,52 +37,74 @@
   background: var(--acedbg-_frame-bg);
 }
 
-.ace_gutter-cell.acedbg-breakpoint {
-  background: radial-gradient(circle at 0.6em 50%, var(--acedbg-_bp) 0.32em, transparent 0.38em) no-repeat;
-}
-
-.ace_gutter-cell.acedbg-breakpoint--unverified {
-  background: radial-gradient(
-      circle at 0.6em 50%,
-      transparent 0.2em,
-      var(--acedbg-_bp) 0.24em,
-      var(--acedbg-_bp) 0.32em,
-      transparent 0.38em
-    )
-    no-repeat;
-}
-
 .ace_gutter-cell.acedbg-current-gutter,
 .ace_gutter-cell.acedbg-frame-gutter {
   font-weight: bold;
 }
 
-/* a triangle, on top of the dot of a breakpoint */
+/* Pseudo elements, since Ace uses the background for compiler messages.
+   ::after is the dot of a breakpoint, ::before the triangle on top of it. */
+.ace_gutter-cell.acedbg-breakpoint::after,
 .ace_gutter-cell.acedbg-current-gutter::before,
 .ace_gutter-cell.acedbg-frame-gutter::before {
   content: '';
   position: absolute;
-  left: 0.35em;
+  box-sizing: border-box;
   top: 50%;
+  transform: translate(-50%, -50%);
+  left: 0.6em;
+  pointer-events: none;
+}
+
+.ace_gutter-cell.acedbg-breakpoint::after {
+  width: 0.7em;
+  height: 0.7em;
+  border: 0.12em solid var(--acedbg-_bp);
+  border-radius: 50%;
+  background-color: var(--acedbg-_bp);
+}
+
+.ace_gutter-cell.acedbg-breakpoint--unverified::after {
+  background-color: transparent;
+}
+
+/* leaves the icon of the message visible */
+.ace_gutter-cell:is(.ace_error, .ace_warning, .ace_info, .ace_hint, .ace_security).acedbg-breakpoint::after {
+  top: auto;
+  bottom: 0;
+  left: 0.3em;
+  width: 0.55em;
+  height: 0.55em;
+  transform: none;
+}
+
+.ace_gutter-cell.acedbg-current-gutter::before,
+.ace_gutter-cell.acedbg-frame-gutter::before {
+  z-index: 1;
   border: solid transparent;
   border-width: 0.32em 0 0.32em 0.6em;
   border-left-color: var(--acedbg-_arrow);
-  transform: translateY(-50%);
 }
 
 .ace_gutter-cell.acedbg-frame-gutter::before {
   opacity: 0.5;
 }
 
-/* white on the red dot */
+/* white on a larger dot */
 .ace_gutter-cell.acedbg-breakpoint.acedbg-current-gutter::before {
   border-width: 0.2em 0 0.2em 0.35em;
-  left: 0.48em;
   border-left-color: #fff;
+  margin-left: 0.04em;
 }
 
-.ace_gutter-cell.acedbg-breakpoint.acedbg-current-gutter {
-  background: radial-gradient(circle at 0.6em 50%, var(--acedbg-_bp) 0.44em, transparent 0.5em) no-repeat;
+.ace_gutter-cell.acedbg-breakpoint.acedbg-current-gutter::after {
+  top: 50%;
+  bottom: auto;
+  left: 0.6em;
+  width: 0.95em;
+  height: 0.95em;
+  background-color: var(--acedbg-_bp);
+  transform: translate(-50%, -50%);
 }
 
 /* ---- toolbar ---- */

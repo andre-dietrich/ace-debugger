@@ -153,7 +153,7 @@ describe('stop and restart', () => {
     await settle()
     expect(adapter.terminate).toHaveBeenCalledTimes(1)
     expect(controller.state).toBe('stopped')
-    vi.advanceTimersByTime(1000)
+    vi.advanceTimersByTime(2000)
     await stopping
     expect(controller.state).toBe('terminated')
   })
@@ -186,6 +186,18 @@ describe('stop and restart', () => {
     await restarting
     expect(adapter.launch).toHaveBeenCalledTimes(2)
     expect(states).toEqual(['terminated', 'starting'])
+  })
+
+  it('stays destroyed, also in the middle of a restart', async () => {
+    await run()
+    const restarting = controller.start()
+    controller.destroy()
+    await vi.advanceTimersByTimeAsync(5000)
+    await restarting
+    await controller.start()
+    controller.breakpoints = [3]
+    expect(adapter.launch).toHaveBeenCalledTimes(1)
+    expect(editor.getReadOnly()).toBe(false)
   })
 
   it('destroy ends the session', async () => {

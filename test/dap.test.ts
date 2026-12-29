@@ -168,6 +168,14 @@ describe('launch', () => {
     expect(events[events.length - 1]).toMatchObject({ reason: 'entry' })
   })
 
+  it('a leftover session does not end the new one', async () => {
+    create({}, { transport: () => createFakeDapServer(gdbLike()).transport })
+    await launch()
+    events.length = 0
+    await launch()
+    expect(events.map(e => e.event)).toEqual(['stopped'])
+  })
+
   it('explains why a single connection cannot restart', async () => {
     await launch()
     await adapter.terminate()

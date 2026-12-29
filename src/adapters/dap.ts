@@ -159,9 +159,13 @@ export function createDapAdapter(options: DapAdapterOptions): DebugAdapter {
   /** Reports the end once and hangs up. */
   function finish(ended: Session): void {
     if (session !== ended) return
+    hangUp(ended)
+    if (ended.isRunning) emit({ event: 'terminated', exitCode: ended.exitCode })
+  }
+
+  function hangUp(ended: Session): void {
     session = null
     clearTimeout(entryTimer)
-    if (ended.isRunning) emit({ event: 'terminated', exitCode: ended.exitCode })
     const close = () => ended.connection.close()
     ended.connection.request('disconnect', {}, CLOSE_TIMEOUT).then(close, close)
   }
@@ -193,7 +197,7 @@ export function createDapAdapter(options: DapAdapterOptions): DebugAdapter {
   }
 
   async function launch(code: string, breakpoints: SourceBreakpoint[]): Promise<void> {
-    if (session) finish(session)
+    if (session) hangUp(session) // without an event, it would end the new session
     await prepare?.(code)
     const transport = await connect()
 

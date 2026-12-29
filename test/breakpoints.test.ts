@@ -112,6 +112,7 @@ describe('BreakpointStore', () => {
     store.set([2])
     store.destroy()
     editor._emit('guttermousedown', gutterClick(4))
+    store.set([5])
     expect(editor.session.drawn()).toEqual({})
     expect(editor.listenerCount() + editor.session.listenerCount()).toBe(0)
   })

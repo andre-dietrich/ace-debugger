@@ -59,6 +59,9 @@ export type DebuggerHandle = {
   destroy(): void
 }
 
+/** Others, like an exception or a signal, are told to the user. */
+const USUAL_REASONS = new Set(['entry', 'step', 'breakpoint', 'function breakpoint', 'pause', 'goto'])
+
 let attached = 0
 
 export function attachDebugger(editor: AceEditorLike, options: AttachOptions): DebuggerHandle {
@@ -112,9 +115,9 @@ export function attachDebugger(editor: AceEditorLike, options: AttachOptions): D
       if (state !== 'stopped') toolbar.setStatus(texts[state])
     })
     controller.events.on('stopped', ({ frames: [frame], reason, description }) => {
-      if (!frame) return
-      const text = format(labels.stoppedAt, { line: frame.line, name: frame.name ? ` in ${frame.name}` : '' })
-      toolbar.setStatus(reason === 'exception' && description ? `${text}: ${description}` : text)
+      const name = frame?.name ? format(labels.inFunction, { name: frame.name }) : ''
+      const text = frame ? format(labels.stoppedAt, { line: frame.line, name }) : labels.stopped
+      toolbar.setStatus(USUAL_REASONS.has(reason) ? text : `${text}: ${description || reason}`)
     })
     controller.events.on('error', text => toolbar.setStatus(text))
   }

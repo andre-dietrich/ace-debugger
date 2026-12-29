@@ -20,7 +20,8 @@ const RESTART = 'M8 2.2V0l4 3.2-4 3.2V4.2A4.4 4.4 0 1 0 12.4 8.6h2A6.4 6.4 0 1 1
 
 const icon = (path: string) => `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${path}"/></svg>`
 
-const ORDER = Object.keys(ICONS) as Action[]
+// Start is last: a second click on it must not hit the button that appears there
+const ORDER: Action[] = ['continue', 'next', 'stepIn', 'stepOut', 'pause', 'stop', 'start']
 
 const ENABLED: Record<SessionState, Action[]> = {
   idle: ['start'],
@@ -51,6 +52,8 @@ export class Toolbar {
       role: 'toolbar',
       'aria-label': labels.toolbar,
     })
+    // before the buttons, which would move with the length of the text otherwise
+    this.element.append(this.status)
 
     for (const action of ORDER) {
       const button = element('button', { type: 'button', class: 'acedbg-btn', 'data-action': action })
@@ -64,7 +67,6 @@ export class Toolbar {
     this.buttons.stepIn.hidden = capabilities.supportsStepIn === false
     this.buttons.stepOut.hidden = capabilities.supportsStepOut === false
     this.buttons.pause.hidden = !capabilities.supportsPause
-    this.element.append(this.status)
 
     // The focus stays in the editor, where the keys work, and the editor does
     // not take a click on the overlay for one on the code.

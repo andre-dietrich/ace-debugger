@@ -60,6 +60,7 @@ export class Panel {
         void this.renderTree()
         void this.evaluateAll()
       }),
+      controller.events.on('resumeFailed', () => this.setLive(true)),
       controller.events.on('stateChange', state => {
         if (state === 'starting') {
           this.previous.clear()

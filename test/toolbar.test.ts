@@ -5,7 +5,7 @@ import { injectStyles, removeStyles } from '../src/style'
 import { Toolbar } from '../src/toolbar'
 import { DEFAULT_KEYS, type Capabilities, type KeyMap } from '../src/types'
 
-const names = ['start', 'continue', 'next', 'stepIn', 'stepOut', 'pause', 'stop'] as const
+const names = ['continue', 'next', 'stepIn', 'stepOut', 'pause', 'stop', 'start'] as const
 const actions = Object.fromEntries(names.map(n => [n, vi.fn<() => void>()])) as Record<(typeof names)[number], ReturnType<typeof vi.fn<() => void>>>
 
 function create({ overlay = true, keys = DEFAULT_KEYS as KeyMap | null, capabilities = { supportsPause: true } as Capabilities } = {}) {
@@ -27,6 +27,11 @@ describe('Toolbar', () => {
     expect(root().querySelector('.acedbg-status')!.getAttribute('aria-live')).toBe('polite')
   })
 
+  it('has the status before the buttons, which would move with its length otherwise', () => {
+    create()
+    expect(root().firstElementChild!.className).toBe('acedbg-status')
+  })
+
   it('hides what the adapter cannot do', () => {
     create({ capabilities: { supportsStepOut: false } })
     expect(names.filter(n => button(n).hidden)).toEqual(['stepOut', 'pause'])
@@ -41,7 +46,7 @@ describe('Toolbar', () => {
     toolbar.setState('running')
     expect(enabled()).toEqual(['pause', 'stop'])
     toolbar.setState('stopped')
-    expect(enabled()).toEqual(['start', 'continue', 'next', 'stepIn', 'stepOut', 'stop'])
+    expect(enabled()).toEqual(['continue', 'next', 'stepIn', 'stepOut', 'stop', 'start'])
     expect(button('start').getAttribute('aria-label')).toBe('Restart')
     expect(button('start').innerHTML).not.toBe(icon)
     toolbar.setState('terminated')

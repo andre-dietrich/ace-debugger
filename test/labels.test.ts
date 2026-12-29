@@ -15,7 +15,7 @@ describe('labels', () => {
       [
         'start', 'restart', 'continue', 'next', 'stepIn', 'stepOut', 'pause', 'stop', 'toggleBreakpoint', 'toolbar',
         'callStack', 'variables', 'watch', 'addWatch', 'watchPlaceholder', 'removeWatch', 'noVariables', 'idle',
-        'starting', 'running', 'stoppedAt', 'finished', 'changed', 'errorPrefix', 'otherSource',
+        'starting', 'running', 'stoppedAt', 'finished', 'changed', 'stopped', 'inFunction', 'errorPrefix', 'otherSource',
       ].sort()
     )
   })

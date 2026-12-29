@@ -13,6 +13,7 @@ An adapter runs the program and answers questions about it. The interface is
 - After `next`, `stepIn`, `stepOut` and `continue` the program counts as
   running, until the adapter emits `stopped` or `terminated`. The methods
   resolve at once, they do not wait for the stop.
+- After a new `launch`, no event of an earlier program may arrive: it would be taken for one of the new program.
 - `setBreakpoints` always gets the complete list and answers in the same order.
   Report the line where the breakpoint really is, the dot in the editor moves
   there. `verified: false` draws a hollow dot.
@@ -109,7 +110,10 @@ createDapAdapter({
 - The CodeRunner starts programs in a terminal (pexpect), which changes line ends and
   cuts long lines. `stty raw -echo` is meant to turn this off.
 - gdb has to be installed in the image, and `ptrace` has to be allowed in the container.
-- The output of the program arrives as `output` event of gdb. Input for the program needs a way of its own.
+- The output of the program arrives as `output` event of gdb, together with messages of gdb itself
+  (`Breakpoint 1 … pending`), both as `stdout`, and often only at the end, since it is written to a pipe.
+- Add `onClose` to the transport, so that the session ends when gdb does.
+- Input for the program needs a way of its own.
 
 ### What was tested with gdb
 
