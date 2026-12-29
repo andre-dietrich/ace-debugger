@@ -4,11 +4,30 @@
     "target": "ES2020",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    "lib": ["ES2020", "DOM", "DOM.Iterable"],
-    "types": ["node"],
+    "lib": [
+      "ES2020",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "node"
+    ],
     "noEmit": true,
     "skipLibCheck": true,
-    "esModuleInterop": true
+    "esModuleInterop": true,
+    "paths": {
+      "ace-debugger": [
+        "./src/index.ts"
+      ],
+      "ace-debugger/adapters/*": [
+        "./src/adapters/*.ts"
+      ]
+    }
   },
-  "include": ["src", "test", "demo", "scripts"]
+  "include": [
+    "src",
+    "test",
+    "demo",
+    "scripts"
+  ]
 }

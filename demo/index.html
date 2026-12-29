@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <title>ace-debugger</title>
+    <style>
+      body {
+        max-width: 70rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+        font-family: system-ui, sans-serif;
+      }
+      .debugger {
+        display: grid;
+        grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+        gap: 0.5rem;
+      }
+      @media (max-width: 45rem) {
+        .debugger {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      #editor {
+        height: 320px;
+        font-size: 16px;
+      }
+      #output {
+        min-height: 3em;
+        padding: 0.5rem;
+        border: 1px solid #ccc;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>ace-debugger</h1>
+    <p>Click into the gutter to set a breakpoint, then start the program.</p>
+    <p>
+      <label>
+        Theme
+        <select id="theme">
+          <option>textmate</option>
+          <option>monokai</option>
+        </select>
+      </label>
+    </p>
+    <div class="debugger">
+      <div id="editor"></div>
+      <div id="panel"></div>
+    </div>
+    <h2>Output</h2>
+    <pre id="output"></pre>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

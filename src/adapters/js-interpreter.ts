@@ -1,6 +1,8 @@
-/// <reference path="../types-external/js-interpreter.d.ts" />
-import Interpreter, { type AstNode, type InterpreterObject, type Scope as JsScope, type State } from 'js-interpreter'
+import untyped from 'js-interpreter'
+import type { AstNode, Interpreter, InterpreterConstructor, InterpreterObject, Scope as JsScope, State } from './js-interpreter-types'
 import type { Breakpoint, DebugAdapter, DebugEvent, Scope, SourceBreakpoint, StackFrame, Variable } from '../types'
+
+export type { Interpreter, InterpreterObject }
 
 export type JsInterpreterOptions = {
   /** steps until the page gets its turn */
@@ -12,6 +14,8 @@ export type JsInterpreterOptions = {
   /** Adds functions for the programs, might be called more than once. */
   globals?: (interpreter: Interpreter, global: InterpreterObject) => void
 }
+
+const JsInterpreter: InterpreterConstructor = untyped
 
 type Mode = 'entry' | 'next' | 'stepIn' | 'stepOut' | 'continue'
 
@@ -107,7 +111,7 @@ class Run {
     private builtins: Set<string>,
     private emit: (event: DebugEvent) => void
   ) {
-    const interpreter = (this.interpreter = new Interpreter(code, init))
+    const interpreter = (this.interpreter = new JsInterpreter(code, init))
     this.stack = interpreter.getStateStack()
     const { lines, functions } = analyze(interpreter.ast, { lines: new Set(), functions: new Map() })
     this.lines = [...lines].sort((a, b) => a - b)
@@ -346,7 +350,7 @@ export function createJsInterpreterAdapter(options: JsInterpreterOptions = {}): 
     async launch({ code, breakpoints }) {
       if (run) run.isEnded = true
       run = null
-      builtins ??= new Set(Object.keys(new Interpreter('', init).getGlobalScope().object.properties))
+      builtins ??= new Set(Object.keys(new JsInterpreter('', init).getGlobalScope().object.properties))
       try {
         run = new Run(code, { stepsPerYield, maxChildren, maxDepth }, init, builtins, emit)
       } catch (error) {
