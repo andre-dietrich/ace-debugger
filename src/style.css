@@ -1,0 +1,295 @@
+/* Hosts set the --acedbg-… properties anywhere above the editor,
+   the --acedbg-_… ones hold the value that is in use. */
+.ace_editor,
+.acedbg-toolbar,
+.acedbg-panel {
+  --acedbg-_accent: var(--acedbg-accent, #0b63ce);
+  --acedbg-_bp: var(--acedbg-bp, #d1322b);
+  --acedbg-_arrow: var(--acedbg-arrow, #8a6100);
+  --acedbg-_current-bg: var(--acedbg-current-bg, rgba(255, 213, 0, 0.35));
+  --acedbg-_frame-bg: var(--acedbg-frame-bg, rgba(255, 213, 0, 0.15));
+  --acedbg-_panel-bg: var(--acedbg-panel-bg, #fafafa);
+  --acedbg-_panel-fg: var(--acedbg-panel-fg, #222);
+  --acedbg-_border: var(--acedbg-border, #ccc);
+}
+
+.ace_editor.ace_dark,
+.acedbg-toolbar.acedbg-dark,
+.acedbg-panel.acedbg-dark {
+  --acedbg-_accent: var(--acedbg-accent, #7db7ff);
+  --acedbg-_bp: var(--acedbg-bp, #ff6159);
+  --acedbg-_arrow: var(--acedbg-arrow, #ffd500);
+  --acedbg-_current-bg: var(--acedbg-current-bg, rgba(255, 213, 0, 0.25));
+  --acedbg-_panel-bg: var(--acedbg-panel-bg, #1e1e1e);
+  --acedbg-_panel-fg: var(--acedbg-panel-fg, #ddd);
+  --acedbg-_border: var(--acedbg-border, #444);
+}
+
+/* ---- editor ---- */
+
+.acedbg-current-line,
+.acedbg-frame-line {
+  position: absolute;
+  background: var(--acedbg-_current-bg);
+}
+
+.acedbg-frame-line {
+  background: var(--acedbg-_frame-bg);
+}
+
+.ace_gutter-cell.acedbg-breakpoint {
+  background: radial-gradient(circle at 0.6em 50%, var(--acedbg-_bp) 0.32em, transparent 0.38em) no-repeat;
+}
+
+.ace_gutter-cell.acedbg-breakpoint--unverified {
+  background: radial-gradient(
+      circle at 0.6em 50%,
+      transparent 0.2em,
+      var(--acedbg-_bp) 0.24em,
+      var(--acedbg-_bp) 0.32em,
+      transparent 0.38em
+    )
+    no-repeat;
+}
+
+.ace_gutter-cell.acedbg-current-gutter,
+.ace_gutter-cell.acedbg-frame-gutter {
+  font-weight: bold;
+}
+
+/* a triangle, on top of the dot of a breakpoint */
+.ace_gutter-cell.acedbg-current-gutter::before,
+.ace_gutter-cell.acedbg-frame-gutter::before {
+  content: '';
+  position: absolute;
+  left: 0.35em;
+  top: 50%;
+  border: solid transparent;
+  border-width: 0.32em 0 0.32em 0.6em;
+  border-left-color: var(--acedbg-_arrow);
+  transform: translateY(-50%);
+}
+
+.ace_gutter-cell.acedbg-frame-gutter::before {
+  opacity: 0.5;
+}
+
+/* white on the red dot */
+.ace_gutter-cell.acedbg-breakpoint.acedbg-current-gutter::before {
+  border-width: 0.2em 0 0.2em 0.35em;
+  left: 0.48em;
+  border-left-color: #fff;
+}
+
+.ace_gutter-cell.acedbg-breakpoint.acedbg-current-gutter {
+  background: radial-gradient(circle at 0.6em 50%, var(--acedbg-_bp) 0.44em, transparent 0.5em) no-repeat;
+}
+
+/* ---- toolbar ---- */
+
+.acedbg-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  padding: 2px;
+  color: var(--acedbg-_panel-fg);
+  font: 13px/1.4 system-ui, sans-serif;
+}
+
+.acedbg-toolbar--overlay {
+  position: absolute;
+  top: 4px;
+  right: 18px;
+  z-index: 10;
+  max-width: calc(100% - 60px);
+  background: var(--acedbg-_panel-bg);
+  border: 1px solid var(--acedbg-_border);
+  border-radius: 6px;
+  opacity: 0.75;
+}
+
+.acedbg-toolbar--overlay:hover,
+.acedbg-toolbar--overlay:focus-within {
+  opacity: 1;
+}
+
+.acedbg-btn {
+  display: inline-flex;
+  flex: none;
+  padding: 4px;
+  margin: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--acedbg-_accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.acedbg-btn[hidden] {
+  display: none;
+}
+
+.acedbg-btn:hover {
+  background: rgba(127, 127, 127, 0.2);
+}
+
+.acedbg-btn:focus-visible,
+.acedbg-panel :focus-visible {
+  outline: 2px solid var(--acedbg-_accent);
+  outline-offset: -2px;
+}
+
+.acedbg-btn[aria-disabled='true'] {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* without a session the overlay covers as little code as possible */
+.acedbg-toolbar--overlay:is([data-state='idle'], [data-state='terminated']) .acedbg-btn[aria-disabled='true'] {
+  display: none;
+}
+
+.acedbg-btn svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+
+.acedbg-status {
+  min-width: 0;
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.acedbg-status:empty {
+  display: none;
+}
+
+/* ---- panel ---- */
+
+.acedbg-panel {
+  box-sizing: border-box;
+  max-height: 24em;
+  padding: 0.5em;
+  overflow: auto;
+  border: 1px solid var(--acedbg-_border);
+  background: var(--acedbg-_panel-bg);
+  color: var(--acedbg-_panel-fg);
+  text-align: left;
+}
+
+.acedbg-section + .acedbg-section {
+  margin-top: 0.75em;
+}
+
+.acedbg-section h3 {
+  margin: 0 0 0.25em;
+  font: bold 0.85em/1.4 system-ui, sans-serif;
+  color: inherit;
+}
+
+.acedbg-panel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.acedbg-panel li {
+  margin: 0;
+  padding: 0;
+  line-height: 1.5;
+}
+
+.acedbg-panel ul ul {
+  padding-left: 1.2em;
+}
+
+.acedbg-frame,
+.acedbg-row {
+  padding: 0 0.25em;
+  border-radius: 3px;
+  overflow-wrap: anywhere;
+}
+
+.acedbg-frame,
+.acedbg-treeitem[aria-expanded] > .acedbg-row {
+  cursor: pointer;
+}
+
+.acedbg-frame:hover,
+.acedbg-treeitem[aria-expanded] > .acedbg-row:hover {
+  background: rgba(127, 127, 127, 0.2);
+}
+
+.acedbg-frame[aria-selected='true'] {
+  background: var(--acedbg-_current-bg);
+  font-weight: bold;
+}
+
+.acedbg-frame--other {
+  opacity: 0.7;
+}
+
+.acedbg-line,
+.acedbg-type {
+  margin-left: 0.6em;
+  opacity: 0.75;
+}
+
+.acedbg-row::before {
+  content: '';
+  display: inline-block;
+  width: 1em;
+}
+
+.acedbg-treeitem[aria-expanded='false'] > .acedbg-row::before {
+  content: '▸';
+}
+
+.acedbg-treeitem[aria-expanded='true'] > .acedbg-row::before {
+  content: '▾';
+}
+
+.acedbg-scope {
+  font-weight: bold;
+}
+
+.acedbg-value {
+  margin-left: 0.6em;
+  white-space: pre-wrap;
+}
+
+.acedbg-changed > .acedbg-row > .acedbg-value {
+  color: var(--acedbg-_accent);
+  font-weight: bold;
+}
+
+.acedbg-panel--stale .acedbg-section {
+  opacity: 0.6;
+  transition: opacity 0.1s 0.2s; /* no flicker while stepping */
+}
+
+.acedbg-watch {
+  display: flex;
+  align-items: baseline;
+}
+
+.acedbg-watch .acedbg-value {
+  flex: 1;
+}
+
+.acedbg-watch-input {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 0.25em;
+  padding: 0.2em 0.4em;
+  border: 1px solid var(--acedbg-_border);
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}

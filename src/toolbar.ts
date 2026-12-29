@@ -1,0 +1,99 @@
+import { element } from './dom'
+import type { Labels } from './labels'
+import type { Capabilities, KeyMap, SessionState } from './types'
+
+type Action = 'start' | 'continue' | 'next' | 'stepIn' | 'stepOut' | 'pause' | 'stop'
+export type ToolbarActions = Record<Action, () => void>
+
+// SVG paths, 16 x 16
+const ICONS: Record<Action, string> = {
+  start: 'M3 1.5v13L14 8z',
+  continue: 'M2 2h2.2v12H2zM6 2v12l8.5-6z',
+  next: 'M8 10.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM2 8.5a6 6 0 0 1 10.6-3.7V2h1.8v6H8.6V6.2h2.8A4.2 4.2 0 0 0 3.8 8.5z',
+  stepIn: 'M8 10.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7.1 1h1.8v4.7l2-2 1.3 1.3L8 9.2 3.8 5l1.3-1.3 2 2z',
+  stepOut: 'M8 10.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7.1 9.2h1.8V4.5l2 2 1.3-1.3L8 1 3.8 5.2l1.3 1.3 2-2z',
+  pause: 'M3 2h3.5v12H3zM9.5 2H13v12H9.5z',
+  stop: 'M2.5 2.5h11v11h-11z',
+}
+
+const ORDER = Object.keys(ICONS) as Action[]
+
+const ENABLED: Record<SessionState, Action[]> = {
+  idle: ['start'],
+  starting: ['stop'],
+  running: ['pause', 'stop'],
+  stopped: ['start', 'continue', 'next', 'stepIn', 'stepOut', 'stop'],
+  terminated: ['start'],
+}
+
+type Options = {
+  container: HTMLElement
+  overlay: boolean
+  labels: Labels
+  keys: KeyMap | null
+  capabilities: Capabilities | undefined
+  actions: ToolbarActions
+}
+
+export class Toolbar {
+  readonly element: HTMLElement
+  private buttons = {} as Record<Action, HTMLButtonElement>
+  private status = element('span', { class: 'acedbg-status', 'aria-live': 'polite' })
+
+  constructor(private options: Options) {
+    const { container, overlay, labels, capabilities = {}, actions } = options
+    this.element = element('div', {
+      class: 'acedbg-toolbar' + (overlay ? ' acedbg-toolbar--overlay' : ''),
+      role: 'toolbar',
+      'aria-label': labels.toolbar,
+    })
+
+    for (const action of ORDER) {
+      const button = element('button', { type: 'button', class: 'acedbg-btn', 'data-action': action })
+      button.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${ICONS[action]}"/></svg>`
+      button.addEventListener('click', () => {
+        if (button.getAttribute('aria-disabled') === 'false') actions[action]()
+      })
+      this.buttons[action] = button
+      this.element.append(button)
+    }
+    this.buttons.stepIn.hidden = capabilities.supportsStepIn === false
+    this.buttons.stepOut.hidden = capabilities.supportsStepOut === false
+    this.buttons.pause.hidden = !capabilities.supportsPause
+    this.element.append(this.status)
+
+    // The focus stays in the editor, where the keys work, and the editor does
+    // not take a click on the overlay for one on the code.
+    this.element.addEventListener('mousedown', event => {
+      event.preventDefault()
+      event.stopPropagation()
+    })
+    this.element.addEventListener('keydown', event => event.stopPropagation())
+
+    this.setState('idle')
+    container.append(this.element)
+  }
+
+  setState(state: SessionState): void {
+    const { labels, keys } = this.options
+    this.element.dataset.state = state
+    for (const action of ORDER) {
+      const button = this.buttons[action]
+      const label = action === 'start' && state === 'stopped' ? labels.restart : labels[action]
+      const key = keys && action !== 'start' ? keys[action] : ''
+      button.setAttribute('aria-label', label)
+      button.title = key ? `${label} (${key})` : label
+      // `disabled` would take the keyboard focus away on every step
+      button.setAttribute('aria-disabled', String(!ENABLED[state].includes(action)))
+    }
+  }
+
+  setStatus(text: string): void {
+    if (this.status.textContent !== text) this.status.textContent = text
+    this.status.title = text
+  }
+
+  destroy(): void {
+    this.element.remove()
+  }
+}
