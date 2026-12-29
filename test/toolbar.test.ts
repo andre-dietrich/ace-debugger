@@ -34,6 +34,7 @@ describe('Toolbar', () => {
 
   it('enables the buttons that fit to the state', () => {
     const toolbar = create()
+    const icon = button('start').innerHTML
     expect(enabled()).toEqual(['start'])
     toolbar.setState('starting')
     expect(enabled()).toEqual(['stop'])
@@ -42,9 +43,11 @@ describe('Toolbar', () => {
     toolbar.setState('stopped')
     expect(enabled()).toEqual(['start', 'continue', 'next', 'stepIn', 'stepOut', 'stop'])
     expect(button('start').getAttribute('aria-label')).toBe('Restart')
+    expect(button('start').innerHTML).not.toBe(icon)
     toolbar.setState('terminated')
     expect(enabled()).toEqual(['start'])
     expect(button('start').getAttribute('aria-label')).toBe('Start')
+    expect(button('start').innerHTML).toBe(icon)
   })
 
   it('runs actions of enabled buttons only', () => {

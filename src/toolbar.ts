@@ -16,6 +16,10 @@ const ICONS: Record<Action, string> = {
   stop: 'M2.5 2.5h11v11h-11z',
 }
 
+const RESTART = 'M8 2.2V0l4 3.2-4 3.2V4.2A4.4 4.4 0 1 0 12.4 8.6h2A6.4 6.4 0 1 1 8 2.2z'
+
+const icon = (path: string) => `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${path}"/></svg>`
+
 const ORDER = Object.keys(ICONS) as Action[]
 
 const ENABLED: Record<SessionState, Action[]> = {
@@ -50,7 +54,7 @@ export class Toolbar {
 
     for (const action of ORDER) {
       const button = element('button', { type: 'button', class: 'acedbg-btn', 'data-action': action })
-      button.innerHTML = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${ICONS[action]}"/></svg>`
+      button.innerHTML = icon(ICONS[action])
       button.addEventListener('click', () => {
         if (button.getAttribute('aria-disabled') === 'false') actions[action]()
       })
@@ -77,6 +81,7 @@ export class Toolbar {
   setState(state: SessionState): void {
     const { labels, keys } = this.options
     this.element.dataset.state = state
+    this.buttons.start.innerHTML = icon(state === 'stopped' ? RESTART : ICONS.start)
     for (const action of ORDER) {
       const button = this.buttons[action]
       const label = action === 'start' && state === 'stopped' ? labels.restart : labels[action]
