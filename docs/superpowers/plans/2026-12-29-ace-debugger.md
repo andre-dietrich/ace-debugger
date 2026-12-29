@@ -19,7 +19,7 @@
 - Never reparent `editor.container`, never change the document text, never leave markers, decorations, commands, listeners, DOM nodes or timers behind after `destroy()`.
 - All CSS classes start with `acedbg-`; all CSS custom properties with `--acedbg-`.
 - Every visible string comes from `Labels` (default English), no literal UI text elsewhere.
-- Every commit message ends with the trailer `Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>`.
+- Every commit message ends with the trailer `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`.
 - Commands in Vitest run with `npx vitest run <file>`; type checks with `npx tsc --noEmit`.
 
 ## Review Focus
