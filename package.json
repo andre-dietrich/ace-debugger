@@ -1,0 +1,74 @@
+{
+  "name": "ace-debugger",
+  "version": "0.1.0",
+  "description": "Debugger overlay for the Ace editor: breakpoints, stepping, variables, driven by a DAP-shaped adapter",
+  "keywords": [
+    "ace",
+    "ace-editor",
+    "debugger",
+    "breakpoints",
+    "dap",
+    "debug-adapter-protocol"
+  ],
+  "author": "André Dietrich",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./adapters/js-interpreter": {
+      "types": "./dist/adapters/js-interpreter.d.ts",
+      "import": "./dist/adapters/js-interpreter.js"
+    },
+    "./adapters/dap": {
+      "types": "./dist/adapters/dap.d.ts",
+      "import": "./dist/adapters/dap.js"
+    },
+    "./style.css": "./dist/style.css"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build": "vite build && node scripts/build-iife.mjs",
+    "size": "node scripts/check-size.mjs",
+    "check": "npm run typecheck && npm test && npm run build && npm run size",
+    "dev": "vite -c demo/vite.config.ts",
+    "build:demo": "vite build -c demo/vite.config.ts",
+    "e2e": "playwright test"
+  },
+  "peerDependencies": {
+    "ace-builds": ">=1.4.0",
+    "js-interpreter": ">=6.0.0"
+  },
+  "peerDependenciesMeta": {
+    "js-interpreter": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "ace-builds": "^1.45.2",
+    "esbuild": "^0.28.2",
+    "js-interpreter": "^6.0.2",
+    "jsdom": "^31.3.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.6",
+    "vite-plugin-dts": "^5.1.2",
+    "vitest": "^5.1.2"
+  }
+}
