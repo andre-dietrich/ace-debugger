@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { registerCommands, resolveKeys } from '../src/commands'
+import { findAction, registerCommands, resolveKeys } from '../src/commands'
 import { DEFAULT_KEYS } from '../src/types'
 import { createFakeEditor } from './fake-ace'
 
@@ -9,6 +9,26 @@ describe('resolveKeys', () => {
     expect(resolveKeys(true)).toEqual(DEFAULT_KEYS)
     expect(resolveKeys(false)).toBeNull()
     expect(resolveKeys({ stepIn: 'Alt-I' })).toEqual({ ...DEFAULT_KEYS, stepIn: 'Alt-I' })
+  })
+})
+
+describe('findAction', () => {
+  const find = (event: Partial<KeyboardEvent>, keys = {}) =>
+    findAction({ ...DEFAULT_KEYS, ...keys }, { ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, code: '', ...event } as KeyboardEvent)
+
+  it('tells keys with and without modifiers apart', () => {
+    expect(find({ key: 'F10' })).toBe('next')
+    expect(find({ key: 'F11' })).toBe('stepIn')
+    expect(find({ key: 'F11', shiftKey: true })).toBe('stepOut')
+    expect(find({ key: 'F10', ctrlKey: true })).toBeUndefined()
+    expect(find({ key: 'a' })).toBeUndefined()
+  })
+
+  it('knows the notation of Ace', () => {
+    expect(find({ key: 'J', ctrlKey: true, shiftKey: true }, { next: 'Ctrl-Shift-J' })).toBe('next')
+    expect(find({ key: 'j', metaKey: true }, { next: 'Ctrl-J' })).toBe('next')
+    expect(find({ key: 'ˆ', code: 'KeyI', altKey: true }, { stepIn: 'Alt-I' })).toBe('stepIn')
+    expect(find({ key: 'F8' }, { next: 'F7|F8' })).toBe('next')
   })
 })
 

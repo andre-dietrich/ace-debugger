@@ -25,6 +25,8 @@ export function shiftRows(rows: number[], { action, start, end }: Delta): number
 /** The breakpoints of the current EditSession, as sorted 0-based rows. */
 export class BreakpointStore {
   rows: number[] = []
+  /** only for changes by the user, not for those that follow an edit */
+  onToggle: (row: number, isSet: boolean) => void = () => {}
   private unverified = new Set<number>()
   private drawn: number[] = []
   private session: AceSessionLike
@@ -51,7 +53,9 @@ export class BreakpointStore {
 
   toggle(row: number): void {
     this.unverified.delete(row)
-    this.set(this.rows.includes(row) ? this.rows.filter(r => r !== row) : [...this.rows, row])
+    const isSet = !this.rows.includes(row)
+    this.set(isSet ? [...this.rows, row] : this.rows.filter(r => r !== row))
+    this.onToggle(row, isSet)
   }
 
   /** Rows that are missing in the map count as verified. */

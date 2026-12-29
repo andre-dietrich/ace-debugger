@@ -34,6 +34,10 @@ export type ControllerEvents = {
   error: string
   /** 1-based lines */
   breakpointsChange: number[]
+  /** by the user */
+  breakpointToggled: { line: number; isSet: boolean }
+  /** the adapter has moved a breakpoint or cannot reach it */
+  breakpointPlaced: { requested: number; line: number; verified: boolean }
 }
 
 type Failure = { error: unknown }
@@ -51,6 +55,8 @@ export class DebugController {
   state: SessionState = 'idle'
   frames: StackFrame[] = []
   selectedFrameId: number | undefined
+  /** true while the cursor follows the program */
+  isMovingCursor = false
 
   private readonly editor: AceEditorLike
   private readonly adapter: DebugAdapter
@@ -78,6 +84,7 @@ export class DebugController {
     this.marker = marker
     this.labels = labels
     this.unsubscribe = adapter.onEvent(event => this.onEvent(event))
+    breakpoints.onToggle = (row, isSet) => this.events.emit('breakpointToggled', { line: toLine(row), isSet })
     breakpoints.onChange = rows => {
       this.events.emit('breakpointsChange', rows.map(toLine))
       if (this.isLaunched && !this.isAdjusting) void this.syncBreakpoints()
@@ -205,8 +212,12 @@ export class DebugController {
 
   private mark(line: number, kind: 'current' | 'frame'): void {
     const row = toRow(line)
-    if (row >= 0 && row < this.editor.session.getLength()) this.marker.show(row, kind)
-    else this.marker.clear()
+    if (row < 0 || row >= this.editor.session.getLength()) return this.marker.clear()
+    // the cursor follows: a screen reader reads on there, F9 fits, folds open, Ace scrolls
+    this.isMovingCursor = true
+    this.editor.gotoLine(line, 0, false)
+    this.isMovingCursor = false
+    this.marker.show(row, kind)
   }
 
   // ---- breakpoints ----
@@ -242,10 +253,15 @@ export class DebugController {
     this.store.applyAdjustment(placed)
     this.isAdjusting = false
 
+    const before = new Map(this.verified)
     this.verified.clear()
     for (const { actual, verified } of placed)
       this.verified.set(actual, verified || (this.verified.get(actual) ?? false))
     this.store.setVerified(this.verified)
+
+    for (const { requested, actual, verified } of placed)
+      if (verified ? requested !== actual : before.get(actual) !== false)
+        this.events.emit('breakpointPlaced', { requested: toLine(requested), line: toLine(actual), verified })
   }
 
   // ---- events of the adapter ----

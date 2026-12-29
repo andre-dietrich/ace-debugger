@@ -11,7 +11,7 @@ export class CurrentLineMarker {
 
   show(row: number, kind: 'current' | 'frame'): void {
     this.clear()
-    const { session, renderer } = this.editor
+    const { session } = this.editor
     const gutterClass = `acedbg-${kind}-gutter`
     const id = session.addMarker(new this.Range(row, 0, row, 1), `acedbg-${kind}-line`, 'fullLine')
     session.addGutterDecoration(row, gutterClass)
@@ -19,8 +19,6 @@ export class CurrentLineMarker {
       session.removeMarker(id)
       session.removeGutterDecoration(row, gutterClass)
     }
-    if (row < renderer.getFirstFullyVisibleRow() || row > renderer.getLastFullyVisibleRow())
-      renderer.scrollToLine(row, true, true)
   }
 
   clear(): void {

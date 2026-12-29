@@ -19,12 +19,13 @@ const enabled = () => names.filter(n => button(n).getAttribute('aria-disabled') 
 beforeEach(() => names.forEach(n => actions[n].mockClear()))
 
 describe('Toolbar', () => {
-  it('is a named toolbar with a live status', () => {
+  it('is a named toolbar with a status', () => {
     create()
     expect(root().getAttribute('role')).toBe('toolbar')
     expect(root().getAttribute('aria-label')).toBe('Debugger')
     expect([...root().querySelectorAll('button')].map(b => b.dataset.action)).toEqual([...names])
-    expect(root().querySelector('.acedbg-status')!.getAttribute('aria-live')).toBe('polite')
+    // the announcer speaks
+    expect(root().querySelector('.acedbg-status')!.hasAttribute('aria-live')).toBe(false)
   })
 
   it('has the status before the buttons, which would move with its length otherwise', () => {

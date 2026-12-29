@@ -24,6 +24,14 @@ export const DEFAULT_LABELS = {
   inFunction: ' in {name}',
   finished: 'Program finished',
   changed: 'changed',
+  /** the following ones are for screen readers */
+  announceLine: 'Line {line}{name}: {code}',
+  announceChanged: 'Changed: {values}',
+  breakpoint: 'Breakpoint',
+  breakpointSet: 'Breakpoint set, line {line}',
+  breakpointRemoved: 'Breakpoint removed, line {line}',
+  breakpointMoved: 'Breakpoint moved from line {from} to line {to}',
+  breakpointUnreachable: 'Breakpoint in line {line} cannot be reached',
   errorPrefix: 'Debugger: ',
   otherSource: '{name} ({source})',
 }

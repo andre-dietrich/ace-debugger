@@ -6,6 +6,23 @@ export function resolveKeys(option: boolean | Partial<KeyMap> | undefined): KeyM
   return { ...DEFAULT_KEYS, ...(typeof option === 'object' ? option : {}) }
 }
 
+/** The action of a key press outside of the editor, in the notation of Ace: `Ctrl-Shift-J`, `F7|F8`. */
+export function findAction(keys: KeyMap, event: KeyboardEvent): keyof KeyMap | undefined {
+  const matches = (binding: string) => {
+    const parts = binding.toLowerCase().split('-')
+    const key = parts.pop()!
+    const has = (...names: string[]) => names.some(name => parts.includes(name))
+    return (
+      // with Alt, some systems report the special character instead of the letter
+      (event.key.toLowerCase() === key || event.code.toLowerCase() === `key${key}`) &&
+      event.shiftKey === has('shift') &&
+      event.altKey === has('alt', 'option') &&
+      (event.ctrlKey || event.metaKey) === has('ctrl', 'command', 'cmd')
+    )
+  }
+  return (Object.keys(keys) as (keyof KeyMap)[]).find(action => keys[action].split('|').some(matches))
+}
+
 /** Returns a function that removes the commands. */
 export function registerCommands(
   editor: AceEditorLike,

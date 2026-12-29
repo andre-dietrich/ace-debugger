@@ -242,6 +242,15 @@ describe('frames', () => {
   })
 })
 
+describe('cursor', () => {
+  it('goes to the line of the selected frame', async () => {
+    await run()
+    expect(editor.cursor).toEqual({ row: 2, column: 0 })
+    await controller.selectFrame(2)
+    expect(editor.cursor).toEqual({ row: 6, column: 0 })
+  })
+})
+
 describe('breakpoints', () => {
   it('drops lines that do not exist any more', async () => {
     controller.breakpoints = [2, 40]
@@ -258,6 +267,38 @@ describe('breakpoints', () => {
     await run()
     expect(changes).toEqual([[3]])
     expect(adapter.setBreakpoints).toHaveBeenCalledTimes(1)
+  })
+
+  it('tells what the user and the adapter did', async () => {
+    const seen: unknown[] = []
+    controller.events.on('breakpointToggled', e => seen.push(e))
+    controller.events.on('breakpointPlaced', e => seen.push(e))
+    controller.toggleBreakpoint(2)
+    controller.toggleBreakpoint(2)
+    controller.breakpoints = [2, 5]
+    expect(seen).toEqual([
+      { line: 2, isSet: true },
+      { line: 2, isSet: false },
+    ])
+    seen.length = 0
+    adapter.setBreakpoints.mockResolvedValue([
+      { line: 3, verified: true },
+      { line: 5, verified: false },
+    ])
+    await run()
+    expect(seen).toEqual([
+      { requested: 2, line: 3, verified: true },
+      { requested: 5, line: 5, verified: false },
+    ])
+    seen.length = 0
+    adapter.setBreakpoints.mockResolvedValue([
+      { line: 3, verified: true },
+      { line: 5, verified: false },
+      { line: 8, verified: true },
+    ])
+    controller.toggleBreakpoint(8)
+    await settle()
+    expect(seen).toEqual([{ line: 8, isSet: true }])
   })
 
   it('sends changes during a session only', async () => {

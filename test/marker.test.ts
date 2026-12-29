@@ -27,13 +27,6 @@ describe('CurrentLineMarker', () => {
     expect(editor.session.gutterDecorations).toEqual({ 6: ['acedbg-frame-gutter'] })
   })
 
-  it('scrolls only to lines that are not visible', () => {
-    marker.show(5, 'current')
-    expect(editor.renderer.scrollToLine).not.toHaveBeenCalled()
-    marker.show(30, 'current')
-    expect(editor.renderer.scrollToLine).toHaveBeenCalledWith(30, true, true)
-  })
-
   it('clears the session it has marked, also after a session change', () => {
     const first = editor.session
     marker.show(4, 'current')

@@ -45,7 +45,7 @@ describe('attachDebugger', () => {
 
   it('can leave out every part', () => {
     attach({ panel: false, toolbar: false, keyboard: false })
-    expect(own()).toHaveLength(0)
+    expect([...own()].map(e => e.className)).toEqual(['acedbg-announcer'])
     expect(editor.commands.commands).toEqual({})
   })
 
@@ -127,6 +127,123 @@ describe('attachDebugger', () => {
     await new Promise(r => setTimeout(r))
     expect($('.acedbg-panel')!.classList.contains('acedbg-dark')).toBe(true)
     expect($('.acedbg-toolbar')!.classList.contains('acedbg-dark')).toBe(true)
+  })
+
+  describe('for screen readers', () => {
+    const said = async () => {
+      await new Promise(r => setTimeout(r, 130))
+      return $('.acedbg-announcer')!.textContent!.trim()
+    }
+    const stop = async (reason = 'step') => {
+      adapter.emit({ event: 'stopped', reason })
+      await settle()
+    }
+
+    it('tells line, function, code and changed values', async () => {
+      await attach().start()
+      await stop()
+      expect(await said()).toBe('Line 3 in square: line 3')
+      adapter.variablesByRef[10] = [
+        { name: 'x', value: '3', variablesReference: 0 },
+        { name: 'result', value: '16', variablesReference: 0 },
+      ]
+      await stop()
+      expect(await said()).toBe('Line 3 in square: line 3. Changed: result 16')
+    })
+
+    it('works without toolbar and panel', async () => {
+      await attach({ toolbar: false, panel: false }).start()
+      await stop()
+      expect(await said()).toBe('Line 3 in square: line 3')
+      adapter.emit({ event: 'terminated' })
+      expect(await said()).toBe('Program finished')
+    })
+
+    it('does not wait for slow variables', async () => {
+      adapter.variables.mockReturnValue(new Promise(() => {}))
+      await attach().start()
+      await stop()
+      await new Promise(r => setTimeout(r, 300))
+      expect(await said()).toBe('Line 3 in square: line 3')
+    })
+
+    it('says nothing about values that come after the program went on', async () => {
+      await attach().start()
+      await stop()
+      let answer = (_: unknown) => {}
+      adapter.variables.mockReturnValue(new Promise(resolve => (answer = resolve)) as any)
+      await stop()
+      await new Promise(r => setTimeout(r, 300))
+      $('[data-action=next]')!.click()
+      answer([{ name: 'x', value: '99', variablesReference: 0 }])
+      expect(await said()).not.toContain('99')
+    })
+
+    it('does not read code of other sources', async () => {
+      adapter.frames = [{ id: 1, name: 'printf', line: 3, source: 'libc.c' }]
+      await attach().start()
+      await stop()
+      expect(await said()).toBe('Stopped at line 3 in printf (libc.c)')
+    })
+
+    it('tells errors and unusual reasons', async () => {
+      await attach().start()
+      adapter.emit({ event: 'stopped', reason: 'exception', description: 'Error: bad' })
+      await settle()
+      expect(await said()).toBe('Error: bad. Line 3 in square: line 3')
+      adapter.next.mockRejectedValueOnce(new Error('no'))
+      $('[data-action=next]')!.click()
+      expect(await said()).toBe('Debugger: no')
+    })
+
+    it('tells changes of breakpoints, but not while typing', async () => {
+      const handle = attach()
+      handle.toggleBreakpoint(5)
+      expect(await said()).toBe('Breakpoint set, line 5')
+      editor.session._emit('change', { action: 'insert', start: { row: 0, column: 0 }, end: { row: 1, column: 0 } })
+      expect(await said()).toBe('Breakpoint set, line 5')
+      handle.toggleBreakpoint(6)
+      expect(await said()).toBe('Breakpoint removed, line 6')
+      handle.toggleBreakpoint(2)
+      adapter.setBreakpoints.mockResolvedValueOnce([{ line: 4, verified: true }])
+      await said()
+      await handle.start()
+      expect(await said()).toContain('Breakpoint moved from line 2 to line 4')
+    })
+
+    it('tells when the cursor comes to a breakpoint', async () => {
+      attach().breakpoints = [5]
+      const move = (row: number) => {
+        editor.cursor = { row, column: 0 }
+        editor._emit('changeSelection', undefined)
+      }
+      move(3)
+      expect(await said()).toBe('')
+      move(4)
+      expect(await said()).toBe('Breakpoint')
+    })
+  })
+
+  it('the keys work in the panel and on the buttons, too', async () => {
+    const outside = vi.fn()
+    document.addEventListener('keydown', outside)
+    await attach().start()
+    adapter.emit({ event: 'stopped', reason: 'step' })
+    await settle()
+    const press = (target: string, key: string) => {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+      $(target)!.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(press('[role=treeitem]', 'F10')).toBe(true)
+    expect(adapter.next).toHaveBeenCalledTimes(1)
+    adapter.emit({ event: 'stopped', reason: 'step' })
+    await settle()
+    expect(press('[data-action=stop]', 'F11')).toBe(true)
+    expect(adapter.stepIn).toHaveBeenCalledTimes(1)
+    expect(press('[data-action=stop]', 'Tab')).toBe(false)
+    expect(outside).not.toHaveBeenCalled()
+    document.removeEventListener('keydown', outside)
   })
 
   it('destroy leaves nothing behind', async () => {

@@ -30,6 +30,7 @@
 .acedbg-current-line,
 .acedbg-frame-line {
   position: absolute;
+  z-index: 3; /* above the active line of Ace, which is opaque in dark themes, below the selection */
   background: var(--acedbg-_current-bg);
 }
 
@@ -37,16 +38,16 @@
   background: var(--acedbg-_frame-bg);
 }
 
-.ace_gutter-cell.acedbg-current-gutter,
-.ace_gutter-cell.acedbg-frame-gutter {
+.acedbg-current-gutter,
+.acedbg-frame-gutter {
   font-weight: bold;
 }
 
 /* Pseudo elements, since Ace uses the background for compiler messages.
    ::after is the dot of a breakpoint, ::before the triangle on top of it. */
-.ace_gutter-cell.acedbg-breakpoint::after,
-.ace_gutter-cell.acedbg-current-gutter::before,
-.ace_gutter-cell.acedbg-frame-gutter::before {
+.acedbg-breakpoint::after,
+.acedbg-current-gutter::before,
+.acedbg-frame-gutter::before {
   content: '';
   position: absolute;
   box-sizing: border-box;
@@ -56,7 +57,7 @@
   pointer-events: none;
 }
 
-.ace_gutter-cell.acedbg-breakpoint::after {
+.acedbg-breakpoint::after {
   width: 0.7em;
   height: 0.7em;
   border: 0.12em solid var(--acedbg-_bp);
@@ -64,47 +65,52 @@
   background-color: var(--acedbg-_bp);
 }
 
-.ace_gutter-cell.acedbg-breakpoint--unverified::after {
+.acedbg-breakpoint--unverified::after {
   background-color: transparent;
 }
 
-/* leaves the icon of the message visible */
-.ace_gutter-cell:is(.ace_error, .ace_warning, .ace_info, .ace_hint, .ace_security).acedbg-breakpoint::after {
-  top: auto;
-  bottom: 0;
-  left: 0.3em;
-  width: 0.55em;
-  height: 0.55em;
-  transform: none;
+/* a bar at the edge leaves the icon of the message visible */
+.acedbg-breakpoint:is(.ace_error, .ace_warning, .ace_info, .ace_hint, .ace_security):not(.acedbg-current-gutter)::after {
+  left: 2px;
+  width: 4px;
+  height: 100%;
+  border-width: 1px;
+  border-radius: 0;
 }
 
-.ace_gutter-cell.acedbg-current-gutter::before,
-.ace_gutter-cell.acedbg-frame-gutter::before {
+.acedbg-current-gutter::before,
+.acedbg-frame-gutter::before {
   z-index: 1;
   border: solid transparent;
   border-width: 0.32em 0 0.32em 0.6em;
   border-left-color: var(--acedbg-_arrow);
 }
 
-.ace_gutter-cell.acedbg-frame-gutter::before {
+.acedbg-frame-gutter::before {
   opacity: 0.5;
 }
 
 /* white on a larger dot */
-.ace_gutter-cell.acedbg-breakpoint.acedbg-current-gutter::before {
+.acedbg-breakpoint.acedbg-current-gutter::before {
   border-width: 0.2em 0 0.2em 0.35em;
   border-left-color: #fff;
   margin-left: 0.04em;
 }
 
-.ace_gutter-cell.acedbg-breakpoint.acedbg-current-gutter::after {
-  top: 50%;
-  bottom: auto;
-  left: 0.6em;
+.acedbg-breakpoint.acedbg-current-gutter::after {
   width: 0.95em;
   height: 0.95em;
   background-color: var(--acedbg-_bp);
-  transform: translate(-50%, -50%);
+}
+
+/* only for screen readers */
+.acedbg-announcer {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* ---- toolbar ---- */

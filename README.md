@@ -93,7 +93,7 @@ of your own together with `panel: false`.
 | Shift-F5 | stop |
 | F9 | toggle a breakpoint |
 
-They work while the editor has the focus. Browsers can claim some of them: F11 switches to
+They work while the editor, the panel or the buttons have the focus. Browsers can claim some of them: F11 switches to
 full screen, F10 can open the menu, F6 can move the focus. Choose others if that matters:
 
 ```js
@@ -150,9 +150,19 @@ if a Content Security Policy forbids this, load `ace-debugger/style.css`.
 
 ## Accessibility
 
-All functions can be reached with the keyboard. The status is announced, variables form a tree that
-is operated with the arrow keys, and changed values carry a `*` in addition to the color. Keys that
-are pressed in the panel do not reach the page.
+Everything can be done with the keyboard. The debugger keys also work in the panel and on the buttons,
+and the call stack and the variables are operated with the arrow keys, which do not scroll or
+switch the page.
+
+For screen readers, a live region tells
+
+- where the program has stopped, with the code of the line and the values that have changed,
+- errors, exceptions and the end of the program,
+- breakpoints that are set, removed, moved by the debugger or cannot be reached,
+- a breakpoint in the line to which the cursor moves.
+
+The cursor follows the program, so that a screen reader can read on at the current line. Changed values
+carry a `*` in addition to the color. All texts can be translated with `labels`.
 
 ## Development
 

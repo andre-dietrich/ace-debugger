@@ -1,7 +1,7 @@
 import type { DebugController } from './controller'
 import { element } from './dom'
 import { format, type Labels } from './labels'
-import { keyOf, markChanged } from './tree'
+import { markChanged, type VariableRow } from './tree'
 import type { Capabilities, Scope, StackFrame, StoppedInfo, Variable } from './types'
 
 type Options = {
@@ -9,6 +9,8 @@ type Options = {
   controller: DebugController
   labels: Labels
   capabilities: Capabilities | undefined
+  /** called after every stop, as soon as the open variables are there */
+  onValues?: (changed: VariableRow[]) => void
 }
 
 type Watch = { expression: string; row: HTMLElement; value: HTMLElement }
@@ -30,6 +32,7 @@ export class Panel {
   private current = new Map<string, string>()
   private loaded = new Map<number, Promise<Variable[]>>()
   private renders = 0
+  private changed: VariableRow[] = []
   private evaluations = 0
   private unsubscribe: (() => void)[]
 
@@ -101,7 +104,10 @@ export class Panel {
       if ((i === 0 || isLocal) && !scope.expensive) this.expanded.add(this.scopeKey(scope))
     })
     this.renderStack()
-    void this.renderTree()
+    const { renders } = this
+    void this.renderTree().then(() => {
+      if (this.isLive && this.renders === renders + 1) this.options.onValues?.(this.changed)
+    })
     void this.evaluateAll()
   }
 
@@ -154,6 +160,7 @@ export class Panel {
   // the old tree stays until all values are there, so nothing flickers
   private async renderTree(): Promise<void> {
     const render = ++this.renders
+    this.changed = []
     const items = await Promise.all(
       this.scopes.map(scope =>
         this.createItem(this.scopeKey(scope), scope.variablesReference, [
@@ -201,6 +208,7 @@ export class Panel {
             ...(type ? [' ', element('span', { class: 'acedbg-type' }, type)] : []),
           ])
           if (changed) {
+            this.changed.push(variable)
             item.classList.add('acedbg-changed')
             item.setAttribute('aria-description', labels.changed)
           }

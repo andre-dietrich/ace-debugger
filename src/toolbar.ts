@@ -43,7 +43,7 @@ type Options = {
 export class Toolbar {
   readonly element: HTMLElement
   private buttons = {} as Record<Action, HTMLButtonElement>
-  private status = element('span', { class: 'acedbg-status', 'aria-live': 'polite' })
+  private status = element('span', { class: 'acedbg-status' })
 
   constructor(private options: Options) {
     const { container, overlay, labels, capabilities = {}, actions } = options

@@ -1,10 +1,12 @@
 import { getRange, resolveAce } from './ace'
 import type { AceEditorLike } from './ace-types'
+import { announceSession, stoppedText, unusualReason } from './announcements'
+import { Announcer } from './announcer'
 import { BreakpointStore } from './breakpoints'
-import { registerCommands, resolveKeys } from './commands'
+import { findAction, registerCommands, resolveKeys } from './commands'
 import { DebugController } from './controller'
 import { element } from './dom'
-import { DEFAULT_LABELS, format, type Labels } from './labels'
+import { DEFAULT_LABELS, type Labels } from './labels'
 import { CurrentLineMarker } from './marker'
 import { Panel } from './panel'
 import { injectStyles, removeStyles } from './style'
@@ -59,9 +61,6 @@ export type DebuggerHandle = {
   destroy(): void
 }
 
-/** Others, like an exception or a signal, are told to the user. */
-const USUAL_REASONS = new Set(['entry', 'step', 'breakpoint', 'function breakpoint', 'pause', 'goto'])
-
 let attached = 0
 
 export function attachDebugger(editor: AceEditorLike, options: AttachOptions): DebuggerHandle {
@@ -85,11 +84,23 @@ export function attachDebugger(editor: AceEditorLike, options: AttachOptions): D
   if (onOutput) controller.events.on('output', onOutput)
   if (onStateChange) controller.events.on('stateChange', onStateChange)
 
-  const start = () => controller.start()
-  const stop = () => controller.stop()
-  const pause = () => controller.pause()
-  const { next, stepIn, stepOut } = controller
+  const actions = {
+    start: () => controller.start(),
+    stop: () => controller.stop(),
+    pause: () => controller.pause(),
+    continue: controller.continue,
+    next: controller.next,
+    stepIn: controller.stepIn,
+    stepOut: controller.stepOut,
+  }
   const themed: HTMLElement[] = []
+
+  const announcer = new Announcer(editor.container)
+  const announcements = announceSession({ editor, controller, announcer, labels, hasValues: options.panel !== false })
+  cleanup.push(() => {
+    announcements.destroy()
+    announcer.destroy()
+  })
 
   if (options.toolbar !== false) {
     const toolbar = new Toolbar({
@@ -98,7 +109,7 @@ export function attachDebugger(editor: AceEditorLike, options: AttachOptions): D
       labels,
       keys,
       capabilities: adapter.capabilities,
-      actions: { start, stop, pause, continue: controller.continue, next, stepIn, stepOut },
+      actions,
     })
     themed.push(toolbar.element)
     cleanup.push(() => toolbar.destroy())
@@ -114,10 +125,9 @@ export function attachDebugger(editor: AceEditorLike, options: AttachOptions): D
       toolbar.setState(state)
       if (state !== 'stopped') toolbar.setStatus(texts[state])
     })
-    controller.events.on('stopped', ({ frames: [frame], reason, description }) => {
-      const name = frame?.name ? format(labels.inFunction, { name: frame.name }) : ''
-      const text = frame ? format(labels.stoppedAt, { line: frame.line, name }) : labels.stopped
-      toolbar.setStatus(USUAL_REASONS.has(reason) ? text : `${text}: ${description || reason}`)
+    controller.events.on('stopped', info => {
+      const reason = unusualReason(info)
+      toolbar.setStatus(stoppedText(info, labels) + (reason && `: ${reason}`))
     })
     controller.events.on('error', text => toolbar.setStatus(text))
   }
@@ -130,7 +140,13 @@ export function attachDebugger(editor: AceEditorLike, options: AttachOptions): D
       cleanup.push(() => host.remove())
       container = host
     }
-    const panel = new Panel({ container, controller, labels, capabilities: adapter.capabilities })
+    const panel = new Panel({
+      container,
+      controller,
+      labels,
+      capabilities: adapter.capabilities,
+      onValues: announcements.onValues,
+    })
     const { fontFamily, fontSize } = getComputedStyle(editor.container)
     Object.assign(panel.element.style, { fontFamily, fontSize })
     themed.push(panel.element)
@@ -148,28 +164,26 @@ export function attachDebugger(editor: AceEditorLike, options: AttachOptions): D
     cleanup.push(() => observer.disconnect())
   }
 
-  if (keys)
-    cleanup.push(
-      registerCommands(editor, keys, {
-        // like in other debuggers, the same key starts the program
-        continue: () => (controller.state === 'idle' || controller.state === 'terminated' ? start() : controller.continue()),
-        next,
-        stepIn,
-        stepOut,
-        pause,
-        stop,
-        toggleBreakpoint: () => controller.toggleBreakpoint(),
+  if (keys) {
+    const keyActions: Record<keyof KeyMap, () => void> = {
+      ...actions,
+      // like in other debuggers, the same key starts the program
+      continue: () => actions[controller.state === 'idle' || controller.state === 'terminated' ? 'start' : 'continue'](),
+      toggleBreakpoint: () => controller.toggleBreakpoint(),
+    }
+    cleanup.push(registerCommands(editor, keys, keyActions))
+    // the commands of Ace work in the editor only
+    for (const part of themed)
+      part.addEventListener('keydown', event => {
+        const action = findAction(keys, event)
+        if (!action) return
+        event.preventDefault()
+        keyActions[action]()
       })
-    )
+  }
 
   return {
-    start,
-    stop,
-    pause,
-    continue: controller.continue,
-    next,
-    stepIn,
-    stepOut,
+    ...actions,
     get state() {
       return controller.state
     },

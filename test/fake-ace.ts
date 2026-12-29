@@ -40,6 +40,7 @@ export function createFakeSession(lines: string[] = Array.from({ length: 10 }, (
     gutterDecorations,
     getValue: () => lines.join('\n'),
     getLength: () => lines.length,
+    getLine: (row: number) => lines[row] ?? '',
     setBreakpoint: (row: number, className: string) => void (breakpoints[row] = className),
     clearBreakpoint: (row: number) => void delete breakpoints[row],
     getBreakpoints: () => breakpoints,
@@ -80,20 +81,16 @@ export function createFakeEditor(options: { lines?: string[]; readOnly?: boolean
     container: options.container ?? ({} as HTMLElement),
     session: createFakeSession(options.lines),
     cursor: { row: 0, column: 0 },
-    visible: [0, 20],
     getReadOnly: () => readOnly,
     setReadOnly: (value: boolean) => void (readOnly = value),
     getCursorPosition: () => editor.cursor,
+    gotoLine: (line: number, column: number) => void (editor.cursor = { row: line - 1, column }),
+    isFocused: () => true,
     commands: {
       commands,
       addCommand: (command: AceCommand) => void (commands[command.name] = command),
       removeCommand: (command: AceCommand | string) =>
         void delete commands[typeof command === 'string' ? command : command.name],
-    },
-    renderer: {
-      scrollToLine: vi.fn(),
-      getFirstFullyVisibleRow: () => editor.visible[0],
-      getLastFullyVisibleRow: () => editor.visible[1],
     },
     /** swaps the session like Ace does */
     setSession(session: FakeSession) {

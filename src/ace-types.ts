@@ -13,6 +13,7 @@ export type RangeCtor = new (startRow: number, startColumn: number, endRow: numb
 export interface AceSessionLike {
   getValue(): string
   getLength(): number
+  getLine(row: number): string
   setBreakpoint(row: number, className: string): void
   clearBreakpoint(row: number): void
   addMarker(range: any, className: string, type?: any, inFront?: boolean): number
@@ -38,10 +39,8 @@ export interface AceEditorLike {
   getReadOnly(): boolean
   setReadOnly(readOnly: boolean): void
   getCursorPosition(): { row: number; column: number }
+  /** opens folds; the line starts at 1 */
+  gotoLine(line: number, column: number, animate: boolean): void
+  isFocused(): boolean
   commands: { addCommand(command: any): void; removeCommand(command: any): void }
-  renderer: {
-    scrollToLine(row: number, center: boolean, animate: boolean, callback?: any): void
-    getFirstFullyVisibleRow(): number
-    getLastFullyVisibleRow(): number
-  }
 }
