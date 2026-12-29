@@ -95,8 +95,10 @@ export class Panel {
     this.current.clear()
     this.tree.removeAttribute('aria-disabled')
     this.setLive(true)
-    const [first] = info.scopes
-    if (first && !first.expensive) this.expanded.add(this.scopeKey(first))
+    info.scopes.forEach((scope, i) => {
+      const isLocal = scope.presentationHint === 'locals' || scope.presentationHint === 'arguments'
+      if ((i === 0 || isLocal) && !scope.expensive) this.expanded.add(this.scopeKey(scope))
+    })
     this.renderStack()
     void this.renderTree()
     void this.evaluateAll()

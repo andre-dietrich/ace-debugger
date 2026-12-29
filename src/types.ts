@@ -26,7 +26,14 @@ export type StackFrame = {
   source?: string
 }
 
-export type Scope = { name: string; variablesReference: number; expensive?: boolean }
+export type Scope = {
+  name: string
+  variablesReference: number
+  /** is not opened by itself */
+  expensive?: boolean
+  /** `arguments` and `locals` are opened by themselves, like the first scope */
+  presentationHint?: string
+}
 
 export type Variable = {
   name: string

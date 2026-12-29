@@ -77,6 +77,16 @@ describe('Panel', () => {
     expect(item('list')).toBeUndefined()
   })
 
+  it('opens arguments and locals, if the adapter tells which these are', async () => {
+    adapter.scopesByFrame[1] = [
+      { name: 'Args', variablesReference: 10, presentationHint: 'arguments' },
+      { name: 'Vars', variablesReference: 11, presentationHint: 'locals' },
+      { name: 'Registers', variablesReference: 12, presentationHint: 'registers' },
+    ]
+    await stop()
+    expect(['Args', 'Vars', 'Registers'].map(n => item(n).getAttribute('aria-expanded'))).toEqual(['true', 'true', 'false'])
+  })
+
   it('marks changed values, not only by color', async () => {
     adapter.variablesByRef[10] = [
       { name: 'x', value: '3', variablesReference: 0 },
