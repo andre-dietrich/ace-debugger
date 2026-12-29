@@ -165,7 +165,8 @@
   white-space: nowrap;
 }
 
-.acedbg-status:empty {
+.acedbg-status:empty,
+.acedbg-toolbar--overlay[data-state='idle'] .acedbg-status {
   display: none;
 }
 
