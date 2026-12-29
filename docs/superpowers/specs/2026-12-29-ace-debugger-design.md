@@ -1,6 +1,6 @@
 # ace-debugger: a language-independent debugger overlay for the Ace editor
 
-Date: 2026-12-29. Status: draft for approval.
+Date: 2026-12-29. Status: revised after builder check, for approval.
 
 ## Intent
 
@@ -44,7 +44,14 @@ integration itself is not part of this project.
   and that a DAP client can implement as a thin 1:1 mapping.
 - Two adapters shipped under sub-paths: `ace-debugger/adapters/js-interpreter`
   (JavaScript, runs entirely in the browser, used by the demo and the tests)
-  and `ace-debugger/adapters/dap` (generic DAP over WebSocket).
+  and `ace-debugger/adapters/dap` (generic DAP client over a pluggable
+  transport, with a WebSocket transport included).
+- Generic enough that the three first real consumers can be written against
+  it without changing the core: JSCPP (C++ in the browser, stepping
+  generator), Skulpt (Python in the browser, suspension-based stepping) and
+  gdb through the CodeRunner (`gdb -i=dap` whose stdio is tunnelled through
+  the CodeRunner's `exec`/`stdin`/`stdout` messages). Those three adapters
+  themselves live in their templates and the CodeRunner, not here.
 - Works with keyboard only and with a screen reader: buttons with names,
   state changes announced, tree panel with proper roles.
 - Styling through CSS custom properties; readable on light and dark Ace
@@ -65,6 +72,9 @@ integration itself is not part of this project.
   disassembly, memory views. The interface leaves room (`SourceBreakpoint`
   has an optional `condition`), the UI does not expose them in v1.
 - The LiaScript side: changing `lia-editor`, templates, `send` plumbing.
+- The CodeRunner side: a `dap`-capable run mode or the tunnel transport for
+  gdb. This package only has to make such a transport possible (see the
+  `Transport` interface of the DAP adapter).
 - Persisting breakpoints across page loads. The host can read and set them.
 
 ## Anti-goals
@@ -78,6 +88,11 @@ integration itself is not part of this project.
 - It must not depend on a specific Ace build or version detail beyond the
   public API (`editor.session.setBreakpoint`, `addMarker`, `addGutterDecoration`,
   `commands.addCommand`, `on('guttermousedown')`, `renderer.scrollToLine`).
+- It must never reparent `editor.container` or insert children into it that
+  take part in normal layout. In LiaScript the container *is* the
+  `<lia-editor>` custom element: moving it fires `disconnectedCallback`,
+  which destroys the Ace instance. Framework-managed DOM (Elm, React) breaks
+  the same way.
 
 ## Constraints
 
@@ -154,9 +169,11 @@ import { attachDebugger } from 'ace-debugger'
 
 const dbg = attachDebugger(editor, {
   adapter,                       // DebugAdapter, required to start a session
-  panel: 'right' | 'bottom' | 'none',   // default 'right'; 'none' = toolbar only, host renders its own panel from events
+  panelContainer?: HTMLElement,  // host-owned element for stack/variables; default: a sibling inserted after editor.container
+  toolbarContainer?: HTMLElement,// host-owned element for the buttons; default: absolutely positioned overlay in the editor's top-right corner
+  panel: true | false,           // default true; false = toolbar only, host renders its own panel from events
   toolbar: true,                 // default true
-  keyboard: true,                // F5 continue, F10 step over, F11 step into, Shift-F11 step out, Shift-F5 stop, F9 toggle breakpoint, F6 pause
+  keyboard: true | false | Partial<KeyMap>,  // default true = { continue: 'F5', next: 'F10', stepIn: 'F11', stepOut: 'Shift-F11', stop: 'Shift-F5', pause: 'F6', toggleBreakpoint: 'F9' }
   labels: Partial<Labels>,       // every visible string, for translation
   onOutput?: (e: OutputEvent) => void,
   onStateChange?: (s: SessionState) => void,
@@ -246,6 +263,14 @@ listeners with category `stderr`.
 
 ### Breakpoints (`breakpoints.ts`)
 
+When the adapter verifies a breakpoint at another line than requested (DAP
+servers do that for blank and comment lines), the gutter breakpoint moves to
+the reported line, like in VS Code; two breakpoints that land on the same
+line collapse into one. `Breakpoint[]` returned by `setBreakpoints` is
+matched to the request by order, as DAP specifies. Unverified breakpoints
+stay where the user put them and are drawn hollow. `dbg.breakpoints` and
+`breakpointsChange` report the lines after this adjustment.
+
 Bound to the editor's current `EditSession`; re-bound when `changeSession`
 fires (Ace allows swapping sessions, LiaScript does not). Stored as a sorted
 set of 0-based rows. Gutter click on the line-number region toggles (fold
@@ -264,10 +289,17 @@ a lighter variant (`acedbg-frame-line`).
 
 ### Panel (`panel.ts`)
 
-Rendered into a wrapper the overlay inserts around `editor.container`
-(so `editor.resize()` sees the narrower width when the panel is on the
-right). Layout is CSS grid: toolbar row on top spanning both columns, editor
-left, panel right (or editor top, panel below). The toolbar is `role="toolbar"`
+Nothing is reparented. The toolbar is rendered into `toolbarContainer` if
+given, otherwise as an absolutely positioned element inside
+`editor.container` in its top-right corner (Ace's children are all absolute,
+so an absolute child is safe), slightly translucent until hovered or focused,
+so it overlays the code without pushing it around. The panel with stack and
+variables is rendered into `panelContainer` if given; otherwise the overlay
+inserts a sibling element directly after `editor.container` and the panel
+appears below the editor. A panel beside the code is therefore the host's
+choice: it hands over a container inside a layout it owns (in LiaScript,
+`lia-editor` would do that). Hosts with framework-managed DOM must pass
+`panelContainer`; the README says so. The toolbar is `role="toolbar"`
 with `<button>`s; the status text is `aria-live="polite"`. Stack and scopes
 are one `role="tree"` with `treeitem`s and `aria-expanded`; arrow keys move
 within the tree and are stopped from bubbling (LiaScript switches slides on
@@ -276,7 +308,7 @@ Changed values get class `acedbg-changed` and a visible `*`, not only a colour.
 Watches: an input to add an expression; each watch is re-evaluated on every
 stop; remove button per watch. Hidden when `supportsEvaluate` is false.
 
-With `panel: 'none'` the host subscribes to `stopped` (which carries frames,
+With `panel: false` the host subscribes to `stopped` (which carries frames,
 scopes and a `variables()` function) and renders its own view; LiaScript's
 Elm side could do that later.
 
@@ -284,7 +316,12 @@ Elm side could do that later.
 
 Registered with `editor.commands.addCommand` and removed in `destroy()`.
 Bound keys as listed under options; all of them are `readOnly: true` commands
-so they also work while the session makes the editor read-only.
+so they also work while the session makes the editor read-only. The defaults
+follow VS Code and the browser dev tools. Known limits that the README states:
+Chromium does not deliver F11 to a page (it toggles fullscreen), Firefox may
+open its menu on F10, F6 can move the browser focus. A host that cares passes
+its own `KeyMap`; the toolbar buttons show the bound key in their tooltip, so
+a changed map is visible to the user.
 
 ### Styles
 
@@ -312,17 +349,49 @@ object of the frame) and `Global`; objects and arrays get a
 `console.log`, `alert` are provided as native functions that emit `output`.
 Infinite loops are interrupted by `pause`/`terminate`.
 
-**`adapters/dap.ts`**: connects to `new WebSocket(url)`, speaks DAP
-(`Content-Length` framing is not needed over WebSocket; one JSON message per
-frame, matching common `dap-ws` bridges; the framing is a strategy option).
-`initialize` → `launch` with user-supplied launch arguments merged with the
-code (written to a temp path only if the server needs a file; the adapter
-sends `program` text as `args.code` by default and lets the configuration map
-it) → `setBreakpoints` for the single source → `configurationDone`. Maps
-every interface method to the DAP request of the same name and translates
-events. Only `source.path === configuredPath` frames count as the editor's
-document. This adapter is tested against a fake server in Vitest; no real
-gdb/debugpy in CI.
+**`adapters/dap.ts`**: a generic DAP client, `createDapAdapter(options)`.
+
+```ts
+interface Transport {                 // one DAP message in, one out; the framing is the transport's business
+  send(message: object): void
+  onMessage(listener: (message: object) => void): () => void
+  onClose?(listener: (reason?: string) => void): () => void
+  close(): void
+}
+createDapAdapter({
+  transport: Transport,               // shipped: webSocketTransport(url, { framing: 'json' | 'content-length' })
+  launch: (code: string) => object,   // the DAP launch arguments, e.g. { program: '/runs/x/a.out', stopAtBeginningOfMainSubprogram: true } for gdb
+  attach?: (code: string) => object,  // alternative to launch
+  source: { path: string } | { sourceReference: number } | ((source: DapSource) => boolean),
+                                      // which DAP source is the editor's document; a path matches by full path or, if the configured
+                                      // path has no directory, by basename (gdb reports absolute paths of a file the host wrote)
+  prepare?: (code: string) => Promise<void>,  // host hook that runs before `initialize`, e.g. send the code to the CodeRunner and compile
+  threadId?: number,                  // default: the first thread reported by `threads`
+})
+```
+
+Flow: `prepare(code)` → `initialize` → `launch`/`attach` → wait for the
+`initialized` event → `setBreakpoints` for the one source → `configurationDone`.
+If the adapter does not stop on entry by itself (`stopped` with reason
+`entry`), the client issues `pause` once, unless the launch arguments contain
+`stopOnEntry: false`. Every interface method maps to the DAP request of the
+same name with the selected `threadId`; `stackTrace` is asked with
+`levels: 50`; `scopes` and `variables` pass through; `evaluate` uses context
+`watch`. Events are translated 1:1; `output` with a category other than
+`stdout`/`stderr` becomes `console`. A transport close during a session is a
+`terminated` event with a message.
+
+Framing: over a WebSocket most bridges send one JSON object per frame; the
+`content-length` framing is for stdio tunnels such as `gdb -i=dap` run as a
+CodeRunner `exec`, where the host's transport feeds `stdout` chunks into a
+buffer and writes framed requests to `stdin`. That tunnel transport belongs
+to the CodeRunner template; the shipped WebSocket transport implements both
+framings so the parser is tested here.
+
+This adapter is tested in Vitest against a fake DAP server in process
+(scripted request/response, both framings). No real gdb or debugpy in CI; a
+manual check against `gdb -i=dap` over a small local stdio-to-WebSocket bridge
+script in `tools/` is part of the plan so the launch flow is proven once.
 
 ### Demo
 
@@ -351,6 +420,10 @@ js-interpreter adapter, an output `<pre>` fed from `onOutput`, a theme toggle
 - Approach 2 (DAP-shaped, reduced interface).
 - A JavaScript adapter based on JS-Interpreter is shipped as the example.
 - Deliverable is an npm package for Ace, not a LiaScript template.
+- The DAP adapter stays generic: no single server is the target, it must
+  serve gdb through the CodeRunner as well as other bridges; JSCPP and
+  Skulpt adapters will be written against the core interface in their
+  templates.
 
 ## Calls made by the author of this document (overridable)
 
@@ -360,7 +433,13 @@ js-interpreter adapter, an output `<pre>` fed from `onOutput`, a theme toggle
 - Also ship a DAP-over-WebSocket adapter, since "any language" was part of
   the request and it is the proof that the interface really is DAP-shaped.
 - The editor is read-only during a session.
-- Panel inside a wrapper around the editor container, right by default.
+- No reparenting: toolbar overlaid in the editor's corner, panel in a
+  host-given container or as a sibling below the editor (after the reviewer
+  found that a wrapper would destroy `lia-editor`).
+- Breakpoints moved by the adapter follow the adapter, like VS Code.
+- Default keys F5/F10/F11/Shift-F11/Shift-F5/F6/F9, replaceable by a key map.
+- The DAP adapter takes a `Transport` instead of a URL, so stdio tunnels
+  (CodeRunner + `gdb -i=dap`) are possible; thread selection is internal.
 - 1-based lines in the adapter interface.
 - English UI strings by default, all replaceable through `labels`.
 
@@ -369,5 +448,8 @@ js-interpreter adapter, an output `<pre>` fed from `onOutput`, a theme toggle
 - Exact look of icons (text or inline SVG), spacing, panel default width.
 - How frames in other sources are rendered (greyed, with the source name).
 - Whether `stopped` events during `starting` are tolerated or wait for `launch` to resolve.
+- How frames of other sources are told apart when the DAP server reports
+  neither a path nor a sourceReference.
+- Default panel width and height when it sits below the editor; whether it is resizable.
 - Vite config details, `exports` map, `sideEffects: false` except for style injection.
 - Keeping the fake Ace small but faithful; which Ace APIs are stubbed.
