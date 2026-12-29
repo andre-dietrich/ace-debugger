@@ -1,13 +1,18 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { attachDebugger, type AttachOptions } from '../src/index'
+import { attachDebugger, type AttachOptions, type DebuggerHandle } from '../src/index'
 import { createFakeAdapter, settle, type FakeAdapter } from './fake-adapter'
 import { createFakeEditor, FakeRange, type FakeEditor } from './fake-ace'
 
 let editor: FakeEditor
 let adapter: FakeAdapter
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector)
-const attach = (options: Partial<AttachOptions> = {}) => attachDebugger(editor, { adapter, ...options })
+let handles: DebuggerHandle[] = []
+const attach = (options: Partial<AttachOptions> = {}) => {
+  const handle = attachDebugger(editor, { adapter, ...options })
+  handles.push(handle)
+  return handle
+}
 const own = () => document.querySelectorAll('body [class*=acedbg-]')
 
 beforeEach(() => {
@@ -16,7 +21,10 @@ beforeEach(() => {
   editor = createFakeEditor({ container: $('#editor')! })
   adapter = createFakeAdapter()
 })
-afterEach(() => void delete (globalThis as any).ace)
+afterEach(() => {
+  for (const handle of handles.splice(0)) handle.destroy()
+  delete (globalThis as any).ace
+})
 
 describe('attachDebugger', () => {
   it('puts the toolbar over the editor and the panel below it, without moving the editor', () => {

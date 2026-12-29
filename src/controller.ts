@@ -34,6 +34,8 @@ export type ControllerEvents = {
   breakpointsChange: number[]
 }
 
+type Failure = { error: unknown }
+
 type Dependencies = {
   editor: AceEditorLike
   adapter: DebugAdapter
@@ -56,7 +58,7 @@ export class DebugController {
   private readonly unsubscribe: () => void
 
   private wasReadOnly = false
-  private launching: Promise<boolean> | null = null
+  private launching: Promise<Failure | null> | null = null
   private stopping: Promise<void> | null = null
   private onEnd: (() => void) | null = null
   /** changes with every stop, step and end: answers for an older position are dropped */
@@ -95,18 +97,18 @@ export class DebugController {
     this.editor.setReadOnly(true)
     this.setState('starting')
 
-    const { adapter } = this
-    const launching = this.attempt(async () => {
-      await adapter.launch({ code: session.getValue(), breakpoints: this.requestedBreakpoints() })
-      return true
-    }, false)
+    const launching = this.tryTo(() =>
+      this.adapter.launch({ code: session.getValue(), breakpoints: this.requestedBreakpoints() })
+    )
     this.launching = launching
-    const ok = await launching
+    const failure = await launching
     if (this.launching !== launching) return // destroyed
     this.launching = null
 
-    if (!ok) this.end()
-    else if (this.isActive) {
+    if (failure) {
+      this.end()
+      this.report(failure.error)
+    } else if (this.isActive) {
       this.isLaunched = true
       await this.syncBreakpoints()
     }
@@ -147,14 +149,13 @@ export class DebugController {
 
     this.setRunning()
     const { position } = this
-    const ok = await this.attempt(async () => {
-      await this.adapter[command]()
-      return true
-    }, false)
-    if (!ok && position === this.position) {
+    const failure = await this.tryTo(() => this.adapter[command]())
+    if (!failure) return
+    if (position === this.position) {
       this.setState('stopped')
       this.markSelected()
     }
+    this.report(failure.error)
   }
 
   destroy(): void {
@@ -318,18 +319,29 @@ export class DebugController {
     this.events.emit('stateChange', state)
   }
 
-  /** Errors of the adapter never reach the host as exceptions. */
+  // Errors of the adapter never reach the host as exceptions
+
+  private async tryTo(action: () => Promise<void>): Promise<Failure | null> {
+    try {
+      await action()
+      return null
+    } catch (error) {
+      return { error }
+    }
+  }
+
   private async attempt<T, F>(action: () => Promise<T>, fallback: F): Promise<T | F> {
     try {
       return await action()
     } catch (error) {
-      const text = this.labels.errorPrefix + (error instanceof Error ? error.message : String(error))
-      // after the state change that follows a failure
-      queueMicrotask(() => {
-        this.events.emit('output', { event: 'output', category: 'stderr', output: text + '\n' })
-        this.events.emit('error', text)
-      })
+      this.report(error)
       return fallback
     }
+  }
+
+  private report(error: unknown): void {
+    const text = this.labels.errorPrefix + (error instanceof Error ? error.message : String(error))
+    this.events.emit('output', { event: 'output', category: 'stderr', output: text + '\n' })
+    this.events.emit('error', text)
   }
 }
