@@ -50,6 +50,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "build": "vite build && node scripts/build-iife.mjs",
+    "prepare": "npm run build",
     "size": "node scripts/check-size.mjs",
     "check": "npm run typecheck && npm test && npm run build && npm run size",
     "dev": "vite -c demo/vite.config.ts",
