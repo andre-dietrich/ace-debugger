@@ -26,6 +26,9 @@ npm install ace-debugger ace-builds js-interpreter
 
 `js-interpreter` is needed only for the JavaScript adapter.
 
+The package is not on npm yet. Until then, build it from the source: `npm install && npm run build && npm pack`
+creates a file that `npm install` accepts in place of `ace-debugger`.
+
 ## Quick start
 
 ```js
