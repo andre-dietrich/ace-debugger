@@ -15,7 +15,7 @@ describe('labels', () => {
       [
         'start', 'restart', 'continue', 'next', 'stepIn', 'stepOut', 'pause', 'stop', 'toggleBreakpoint', 'toolbar',
         'callStack', 'variables', 'watch', 'addWatch', 'watchPlaceholder', 'removeWatch', 'noVariables', 'idle',
-        'starting', 'running', 'stoppedAt', 'finished', 'changed', 'stopped', 'inFunction', 'announceLine', 'announceChanged', 'breakpoint', 'breakpointSet', 'breakpointRemoved', 'breakpointMoved', 'breakpointUnreachable', 'errorPrefix', 'otherSource',
+        'starting', 'running', 'stoppedAt', 'finished', 'changed', 'stopped', 'inFunction', 'announceLine', 'announceChanged', 'wasValue', 'changedValue', 'breakpoint', 'breakpointSet', 'breakpointRemoved', 'breakpointMoved', 'breakpointUnreachable', 'errorPrefix', 'otherSource',
       ].sort()
     )
   })

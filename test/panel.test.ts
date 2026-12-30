@@ -92,16 +92,18 @@ describe('Panel', () => {
       { name: 'x', value: '3', variablesReference: 0 },
       { name: 'result', value: '16', variablesReference: 0 },
     ]
+    const previous = (name: string) => item(name).querySelector('.acedbg-previous')?.textContent
     await stop()
-    expect(value('result')).toBe('16 *')
+    expect(value('result')).toBe('16')
+    expect(previous('result')).toBe('was 9')
     expect(item('result').classList.contains('acedbg-changed')).toBe(true)
-    expect(value('x')).toBe('3')
+    expect(previous('x')).toBeUndefined()
     await controller.selectFrame(2)
     await controller.selectFrame(1)
     await settle()
-    expect(value('result')).toBe('16 *')
+    expect(previous('result')).toBe('was 9')
     await stop()
-    expect(value('result')).toBe('16')
+    expect(previous('result')).toBeUndefined()
   })
 
   it('does not compare with the values of an earlier session', async () => {

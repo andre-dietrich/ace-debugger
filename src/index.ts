@@ -6,11 +6,12 @@ import { BreakpointStore } from './breakpoints'
 import { findAction, registerCommands, resolveKeys } from './commands'
 import { DebugController } from './controller'
 import { element } from './dom'
-import { DEFAULT_LABELS, type Labels } from './labels'
+import { DEFAULT_LABELS, format, type Labels } from './labels'
 import { CurrentLineMarker } from './marker'
 import { Panel } from './panel'
 import { injectStyles, removeStyles } from './style'
 import { Toolbar } from './toolbar'
+import type { VariableRow } from './tree'
 import type { DebugAdapter, KeyMap, OutputEvent, SessionState, StoppedInfo } from './types'
 
 export * from './types'
@@ -27,6 +28,8 @@ export type ViewOptions = {
   toolbar?: boolean
   /** false: no keys, or other keys than the default ones */
   keyboard?: boolean | Partial<KeyMap>
+  /** for beginners: no steps into and out of functions, no call stack */
+  simple?: boolean
 }
 
 export type AttachOptions = ViewOptions & {
@@ -165,7 +168,7 @@ type SharedOptions = {
 
 /** Builds the parts of the session that exist once, around the first editor. */
 function mountShared({ editor, controller, adapter, labels, options }: SharedOptions): Shared {
-  const { panelContainer, toolbarContainer } = options
+  const { panelContainer, toolbarContainer, simple } = options
   const keys = resolveKeys(options.keyboard)
   const cleanup: (() => void)[] = []
 
@@ -181,13 +184,15 @@ function mountShared({ editor, controller, adapter, labels, options }: SharedOpt
     announcer.destroy()
   })
 
+  let toolbar: Toolbar | undefined
   if (options.toolbar !== false) {
-    const toolbar = new Toolbar({
+    toolbar = new Toolbar({
       container: toolbarContainer ?? editor.container,
       overlay: !toolbarContainer,
       labels,
       keys,
       capabilities: adapter.capabilities,
+      simple,
       actions: {
         start: () => controller.start(),
         stop: () => controller.stop(),
@@ -199,7 +204,7 @@ function mountShared({ editor, controller, adapter, labels, options }: SharedOpt
       },
     })
     themed.push(toolbar.element)
-    cleanup.push(() => toolbar.destroy())
+    cleanup.push(() => toolbar!.destroy())
 
     const texts: Record<Exclude<SessionState, 'stopped'>, string> = {
       idle: labels.idle,
@@ -211,15 +216,23 @@ function mountShared({ editor, controller, adapter, labels, options }: SharedOpt
     if (controller.state !== 'stopped') toolbar.setStatus(texts[controller.state])
     cleanup.push(
       controller.events.on('stateChange', state => {
-        toolbar.setState(state)
-        if (state !== 'stopped') toolbar.setStatus(texts[state])
+        toolbar!.setState(state)
+        if (state !== 'stopped') toolbar!.setStatus(texts[state])
       }),
       controller.events.on('stopped', info => {
         const reason = unusualReason(info)
-        toolbar.setStatus(stoppedText(info, labels) + (reason && `: ${reason}`))
+        toolbar!.setStatus(stoppedText(info, labels) + (reason && `: ${reason}`))
       }),
-      controller.events.on('error', text => toolbar.setStatus(text))
+      controller.events.on('error', text => toolbar!.setStatus(text))
     )
+  }
+
+  /** "Changed: i 2 → 3, s 1 → 3" below the status */
+  const changesText = (changed: VariableRow[]) => {
+    if (!changed.length) return ''
+    const values = changed.slice(0, 5).map(({ name, previous, value }) => format(labels.changedValue, { name, before: previous!, value }))
+    if (changed.length > 5) values.push('…')
+    return format(labels.announceChanged, { values: values.join(', ') })
   }
 
   if (options.panel !== false) {
@@ -235,7 +248,11 @@ function mountShared({ editor, controller, adapter, labels, options }: SharedOpt
       controller,
       labels,
       capabilities: adapter.capabilities,
-      onValues: announcements.onValues,
+      simple,
+      onValues: changed => {
+        announcements.onValues(changed)
+        toolbar?.setChanges(changesText(changed))
+      },
     })
     const { fontFamily, fontSize } = getComputedStyle(editor.container)
     Object.assign(panel.element.style, { fontFamily, fontSize })

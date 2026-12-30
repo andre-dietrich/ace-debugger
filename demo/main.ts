@@ -27,6 +27,7 @@ editor.clearSelection()
 attachDebugger(editor, {
   ace,
   adapter: createJsInterpreterAdapter(),
+  toolbarContainer: $('panel'),
   panelContainer: $('panel'),
   onOutput: ({ output }) => $('output').append(output),
   onStateChange: state => {

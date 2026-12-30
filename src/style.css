@@ -118,11 +118,39 @@
 .acedbg-toolbar {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
   box-sizing: border-box;
-  padding: 2px;
+  padding: 3px 4px;
+  background: var(--acedbg-_panel-bg);
   color: var(--acedbg-_panel-fg);
-  font: 13px/1.4 system-ui, sans-serif;
+  font: 12px/1.35 system-ui, sans-serif;
+}
+
+/* status and changes left, the buttons right */
+.acedbg-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 8px 0 4px;
+}
+
+.acedbg-changes {
+  font-size: 11px;
+  opacity: 0.75;
+}
+
+.acedbg-changes:empty,
+.acedbg-toolbar--overlay .acedbg-changes {
+  display: none;
+}
+
+.acedbg-sep {
+  flex: none;
+  width: 1px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--acedbg-_border);
 }
 
 .acedbg-toolbar--overlay {
@@ -137,6 +165,11 @@
   opacity: 0.75;
 }
 
+.acedbg-toolbar--overlay .acedbg-text {
+  flex: none;
+  max-width: 24em;
+}
+
 .acedbg-toolbar--overlay:hover,
 .acedbg-toolbar--overlay:focus-within {
   opacity: 1;
@@ -145,14 +178,33 @@
 .acedbg-btn {
   display: inline-flex;
   flex: none;
-  padding: 4px;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
   margin: 0;
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--acedbg-_accent);
+  color: var(--acedbg-_panel-fg);
   font: inherit;
   cursor: pointer;
+}
+
+/* the step that beginners take most */
+.acedbg-btn--primary:not([aria-disabled='true']) {
+  background: var(--acedbg-_accent);
+  color: var(--acedbg-_panel-bg);
+}
+
+.acedbg-btn--primary:not([aria-disabled='true']):hover {
+  background: var(--acedbg-_accent);
+  filter: brightness(1.15);
+}
+
+.acedbg-btn--stop {
+  color: var(--acedbg-_bp);
 }
 
 .acedbg-btn[hidden] {
@@ -175,19 +227,19 @@
 }
 
 /* without a session the overlay covers as little code as possible */
-.acedbg-toolbar--overlay:is([data-state='idle'], [data-state='terminated']) .acedbg-btn[aria-disabled='true'] {
+.acedbg-toolbar--overlay:is([data-state='idle'], [data-state='terminated']) :is(.acedbg-btn[aria-disabled='true'], .acedbg-sep) {
   display: none;
 }
 
 .acedbg-btn svg {
-  width: 16px;
-  height: 16px;
+  width: 15px;
+  height: 15px;
   fill: currentColor;
 }
 
-.acedbg-status {
+.acedbg-status,
+.acedbg-changes {
   min-width: 0;
-  padding: 0 6px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -200,25 +252,37 @@
 
 /* ---- panel ---- */
 
+/* The sections sit side by side where there is room, the gaps show the border color as lines. */
 .acedbg-panel {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14em, 1fr));
+  gap: 1px;
   box-sizing: border-box;
   max-height: 24em;
-  padding: 0.5em;
   overflow: auto;
   border: 1px solid var(--acedbg-_border);
-  background: var(--acedbg-_panel-bg);
+  background: var(--acedbg-_border);
   color: var(--acedbg-_panel-fg);
   text-align: left;
 }
 
-.acedbg-section + .acedbg-section {
-  margin-top: 0.75em;
+.acedbg-section {
+  min-width: 0;
+  padding: 0.5em 0.75em;
+  background: var(--acedbg-_panel-bg);
+}
+
+.acedbg-section--wide {
+  grid-column: 1 / -1;
 }
 
 .acedbg-section h3 {
   margin: 0 0 0.25em;
-  font: bold 0.85em/1.4 system-ui, sans-serif;
+  font: bold 0.8em/1.4 system-ui, sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: inherit;
+  opacity: 0.75;
 }
 
 .acedbg-panel ul {
@@ -264,9 +328,14 @@
 }
 
 .acedbg-line,
-.acedbg-type {
+.acedbg-type,
+.acedbg-previous {
   margin-left: 0.6em;
   opacity: 0.75;
+}
+
+.acedbg-previous {
+  font-size: 0.9em;
 }
 
 .acedbg-row::before {

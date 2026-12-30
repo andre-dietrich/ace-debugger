@@ -1,6 +1,6 @@
 import type { Variable } from './types'
 
-export type VariableRow = Variable & { key: string; changed: boolean }
+export type VariableRow = Variable & { key: string; changed: boolean; previous?: string }
 
 export const keyOf = (prefix: string, name: string) => `${prefix}/${name}`
 
@@ -19,6 +19,6 @@ export function markChanged(
     const key = keyOf(prefix, variable.name)
     const before = previous.get(key)
     current.set(key, variable.value)
-    return { ...variable, key, changed: before !== undefined && before !== variable.value }
+    return { ...variable, key, changed: before !== undefined && before !== variable.value, previous: before }
   })
 }

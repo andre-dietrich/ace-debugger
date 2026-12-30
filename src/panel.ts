@@ -9,6 +9,8 @@ type Options = {
   controller: DebugController
   labels: Labels
   capabilities: Capabilities | undefined
+  /** without the call stack */
+  simple?: boolean
   /** called after every stop, as soon as the open variables are there */
   onValues?: (changed: VariableRow[]) => void
 }
@@ -37,17 +39,13 @@ export class Panel {
   private unsubscribe: (() => void)[]
 
   constructor(private options: Options) {
-    const { container, controller, labels, capabilities } = options
+    const { container, controller, labels, capabilities, simple } = options
     this.stack = element('ul', { role: 'listbox', 'aria-label': labels.callStack })
     this.tree = element('ul', { role: 'tree', 'aria-label': labels.variables })
-    this.element = element(
-      'div',
-      { class: 'acedbg-panel' },
-      this.section(labels.variables, this.tree),
-      this.section(labels.callStack, this.stack)
-    )
+    this.element = element('div', { class: 'acedbg-panel' }, this.section(labels.variables, this.tree))
+    if (!simple) this.element.append(this.section(labels.callStack, this.stack))
     if (capabilities?.supportsEvaluate)
-      this.element.append(this.section(labels.watch, this.watchList, this.createWatchForm()))
+      this.element.append(this.section(labels.watch, this.watchList, this.createWatchForm(), 'acedbg-section--wide'))
     container.append(this.element)
 
     // the page may use the same keys, LiaScript switches slides with the arrows
@@ -82,8 +80,10 @@ export class Panel {
     this.element.remove()
   }
 
-  private section(title: string, ...children: HTMLElement[]) {
-    return element('section', { class: 'acedbg-section' }, element('h3', {}, title), ...children)
+  private section(title: string, ...parts: (HTMLElement | string)[]) {
+    const children = parts.filter((part): part is HTMLElement => typeof part !== 'string')
+    const extra = parts.find((part): part is string => typeof part === 'string') ?? ''
+    return element('section', { class: `acedbg-section ${extra}`.trim() }, element('h3', {}, title), ...children)
   }
 
   private setLive(isLive: boolean): void {
@@ -200,11 +200,13 @@ export class Panel {
       if (!variables.length) return [element('li', { role: 'none', class: 'acedbg-row' }, labels.noVariables)]
       return await Promise.all(
         markChanged(this.previous, this.current, prefix, variables).map(async variable => {
-          const { key, name, type, value, changed } = variable
+          const { key, name, type, value, changed, previous } = variable
           const item = await this.createItem(key, variable.variablesReference, [
             element('span', { class: 'acedbg-name' }, name),
             ' ',
-            element('span', { class: 'acedbg-value' }, value + (changed ? ' *' : '')),
+            element('span', { class: 'acedbg-value' }, value),
+            // the old value tells the change without the color
+            ...(changed ? [' ', element('span', { class: 'acedbg-previous' }, format(labels.wasValue, { value: previous! }))] : []),
             ...(type ? [' ', element('span', { class: 'acedbg-type' }, type)] : []),
           ])
           if (changed) {

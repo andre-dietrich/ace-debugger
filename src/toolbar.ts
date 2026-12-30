@@ -37,26 +37,33 @@ type Options = {
   labels: Labels
   keys: KeyMap | null
   capabilities: Capabilities | undefined
+  /** without the steps into and out of functions */
+  simple?: boolean
   actions: ToolbarActions
 }
+
+/** What a button looks like, besides its icon. */
+const STYLE: Partial<Record<Action, string>> = { next: 'acedbg-btn--primary', stop: 'acedbg-btn--stop' }
 
 export class Toolbar {
   readonly element: HTMLElement
   private buttons = {} as Record<Action, HTMLButtonElement>
   private status = element('span', { class: 'acedbg-status' })
+  private changes = element('span', { class: 'acedbg-changes' })
 
   constructor(private options: Options) {
-    const { container, overlay, labels, capabilities = {}, actions } = options
+    const { container, overlay, labels, capabilities = {}, simple, actions } = options
     this.element = element('div', {
       class: 'acedbg-toolbar' + (overlay ? ' acedbg-toolbar--overlay' : ''),
       role: 'toolbar',
       'aria-label': labels.toolbar,
     })
     // before the buttons, which would move with the length of the text otherwise
-    this.element.append(this.status)
+    this.element.append(element('div', { class: 'acedbg-text' }, this.status, this.changes))
 
     for (const action of ORDER) {
-      const button = element('button', { type: 'button', class: 'acedbg-btn', 'data-action': action })
+      if (action === 'stop') this.element.append(element('span', { class: 'acedbg-sep', 'aria-hidden': 'true' }))
+      const button = element('button', { type: 'button', class: ['acedbg-btn', STYLE[action]].join(' ').trim(), 'data-action': action })
       button.innerHTML = icon(ICONS[action])
       button.addEventListener('click', () => {
         if (button.getAttribute('aria-disabled') === 'false') actions[action]()
@@ -64,8 +71,8 @@ export class Toolbar {
       this.buttons[action] = button
       this.element.append(button)
     }
-    this.buttons.stepIn.hidden = capabilities.supportsStepIn === false
-    this.buttons.stepOut.hidden = capabilities.supportsStepOut === false
+    this.buttons.stepIn.hidden = capabilities.supportsStepIn === false || !!simple
+    this.buttons.stepOut.hidden = capabilities.supportsStepOut === false || !!simple
     this.buttons.pause.hidden = !capabilities.supportsPause
 
     // The focus stays in the editor, where the keys work, and the editor does
@@ -95,9 +102,17 @@ export class Toolbar {
     }
   }
 
+  /** A new status is a new position, the changes of the last one are gone. */
   setStatus(text: string): void {
     if (this.status.textContent !== text) this.status.textContent = text
     this.status.title = text
+    this.setChanges('')
+  }
+
+  /** The line below the status, what has changed since the last stop. */
+  setChanges(text: string): void {
+    this.changes.textContent = text
+    this.changes.title = text
   }
 
   destroy(): void {

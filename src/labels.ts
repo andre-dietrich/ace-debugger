@@ -24,6 +24,10 @@ export const DEFAULT_LABELS = {
   inFunction: ' in {name}',
   finished: 'Program finished',
   changed: 'changed',
+  /** the value before this stop, beside the new one */
+  wasValue: 'was {value}',
+  /** one change in the line below the status */
+  changedValue: '{name} {before} → {value}',
   /** the following ones are for screen readers */
   announceLine: 'Line {line}{name}: {code}',
   announceChanged: 'Changed: {values}',

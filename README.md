@@ -59,6 +59,7 @@ The JavaScript adapter then uses the global `Interpreter`.
 | `toolbarContainer` | floats in the upper right corner of the editor | element for the buttons |
 | `panel`, `toolbar` | `true` | `false` leaves it out |
 | `keyboard` | `true` | `false`, or an object with other keys |
+| `simple` | `false` | for beginners: no steps into and out of functions, no call stack |
 | `labels` | English | texts, see `DEFAULT_LABELS` |
 | `onOutput` | | output of the program: `{ category, output }` |
 | `onStateChange` | | `idle`, `starting`, `running`, `stopped`, `terminated` |
@@ -187,7 +188,7 @@ For screen readers, a live region tells
 - a breakpoint in the line to which the cursor moves.
 
 The cursor follows the program, so that a screen reader can read on at the current line. Changed values
-carry a `*` in addition to the color. All texts can be translated with `labels`.
+show the value they had before in addition to the color. All texts can be translated with `labels`.
 
 ## Development
 

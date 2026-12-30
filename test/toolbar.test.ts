@@ -8,9 +8,9 @@ import { DEFAULT_KEYS, type Capabilities, type KeyMap } from '../src/types'
 const names = ['continue', 'next', 'stepIn', 'stepOut', 'pause', 'stop', 'start'] as const
 const actions = Object.fromEntries(names.map(n => [n, vi.fn<() => void>()])) as Record<(typeof names)[number], ReturnType<typeof vi.fn<() => void>>>
 
-function create({ overlay = true, keys = DEFAULT_KEYS as KeyMap | null, capabilities = { supportsPause: true } as Capabilities } = {}) {
+function create({ overlay = true, keys = DEFAULT_KEYS as KeyMap | null, capabilities = { supportsPause: true } as Capabilities, simple = false } = {}) {
   document.body.innerHTML = ''
-  return new Toolbar({ container: document.body, overlay, labels: DEFAULT_LABELS, keys, capabilities, actions })
+  return new Toolbar({ container: document.body, overlay, labels: DEFAULT_LABELS, keys, capabilities, simple, actions })
 }
 const root = () => document.querySelector<HTMLElement>('.acedbg-toolbar')!
 const button = (name: string) => root().querySelector<HTMLButtonElement>(`[data-action=${name}]`)!
@@ -30,12 +30,27 @@ describe('Toolbar', () => {
 
   it('has the status before the buttons, which would move with its length otherwise', () => {
     create()
-    expect(root().firstElementChild!.className).toBe('acedbg-status')
+    expect(root().firstElementChild!.contains(root().querySelector('.acedbg-status'))).toBe(true)
+    expect(root().querySelector('.acedbg-sep')!.nextElementSibling).toBe(button('stop'))
   })
 
   it('hides what the adapter cannot do', () => {
     create({ capabilities: { supportsStepOut: false } })
     expect(names.filter(n => button(n).hidden)).toEqual(['stepOut', 'pause'])
+  })
+
+  it('hides the steps into and out of functions for beginners', () => {
+    create({ simple: true })
+    expect(names.filter(n => button(n).hidden)).toEqual(['stepIn', 'stepOut'])
+  })
+
+  it('shows the changes below the status until the next one', () => {
+    const toolbar = create({ overlay: false })
+    toolbar.setStatus('Stopped at line 3')
+    toolbar.setChanges('Changed: x 2 → 3')
+    expect(root().querySelector('.acedbg-changes')!.textContent).toBe('Changed: x 2 → 3')
+    toolbar.setStatus('Stopped at line 4')
+    expect(root().querySelector('.acedbg-changes')!.textContent).toBe('')
   })
 
   it('enables the buttons that fit to the state', () => {

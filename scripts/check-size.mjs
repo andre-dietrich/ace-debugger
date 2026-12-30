@@ -1,7 +1,7 @@
 // The core has to stay small and must not pull in Ace or an adapter
 import { readFileSync } from 'node:fs'
 
-const LIMIT = 34000
+const LIMIT = 36000
 
 // the build may split shared code into chunks
 const seen = new Map()

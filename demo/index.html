@@ -11,15 +11,10 @@
         padding: 0 1rem;
         font-family: system-ui, sans-serif;
       }
-      .debugger {
-        display: grid;
-        grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
-        gap: 0.5rem;
-      }
-      @media (max-width: 45rem) {
-        .debugger {
-          grid-template-columns: minmax(0, 1fr);
-        }
+      /* buttons and panel below the code, like in a course page */
+      #panel {
+        border: 1px solid #ccc;
+        border-top: 0;
       }
       #editor {
         height: 320px;
