@@ -10,6 +10,7 @@ import type {
   OutputEvent,
   Scope,
   SessionState,
+  SourceBreakpoint,
   StackFrame,
   StoppedInfo,
 } from './types'
@@ -32,7 +33,7 @@ export type ControllerEvents = {
   output: OutputEvent
   /** a failed request, as text for the user; it is also sent as output */
   error: string
-  /** 1-based lines */
+  /** 1-based lines of the first file */
   breakpointsChange: number[]
   /** by the user */
   breakpointToggled: { line: number; isSet: boolean }
@@ -42,12 +43,14 @@ export type ControllerEvents = {
 
 type Failure = { error: unknown }
 
-/** The editor-bound parts, they can change while the session goes on. */
-export type View = { editor: AceEditorLike; store: BreakpointStore; marker: CurrentLineMarker }
+/** The parts in the editor of one file, they can change while the session goes on. */
+export type View = { editor: AceEditorLike; store: BreakpointStore; marker: CurrentLineMarker; wasReadOnly?: boolean }
 
 type Dependencies = {
   adapter: DebugAdapter
   labels: Labels
+  /** the names of the files, by index; the adapter calls them so. Default: one file without a name */
+  files?: string[]
   editor?: AceEditorLike
   breakpoints?: BreakpointStore
   marker?: CurrentLineMarker
@@ -55,6 +58,7 @@ type Dependencies = {
 
 export class DebugController {
   readonly events = new Emitter<ControllerEvents>()
+  readonly files: string[]
   state: SessionState = 'idle'
   frames: StackFrame[] = []
   selectedFrameId: number | undefined
@@ -63,14 +67,14 @@ export class DebugController {
 
   private readonly adapter: DebugAdapter
   private readonly labels: Labels
-  private view: View | null = null
-  /** the breakpoints while there is no view */
-  private rows: number[] = []
+  private views = new Map<number, View>()
+  /** the breakpoints of files without a view, by file */
+  private rows: number[][] = []
+  private verified: Map<number, boolean>[] = []
   private lastStop: StoppedInfo | null = null
   private readonly unsubscribe: () => void
 
   private isDestroyed = false
-  private wasReadOnly = false
   private launching: Promise<Failure | null> | null = null
   private stopping: Promise<void> | null = null
   private onEnd: (() => void) | null = null
@@ -79,30 +83,44 @@ export class DebugController {
   private isLaunched = false
   private isAdjusting = false
   private syncs = 0
-  private verified = new Map<number, boolean>()
 
-  constructor({ adapter, labels, editor, breakpoints, marker }: Dependencies) {
+  constructor({ adapter, labels, files = [], editor, breakpoints, marker }: Dependencies) {
     this.adapter = adapter
     this.labels = labels
+    this.files = files
     this.unsubscribe = adapter.onEvent(event => this.onEvent(event))
     if (editor && breakpoints && marker) this.attachView({ editor, store: breakpoints, marker })
   }
 
-  // ---- view ----
+  // ---- views ----
 
-  /** Shows the session in an editor; a stopped program is announced again. */
-  attachView(view: View): void {
-    this.detachView()
-    this.view = view
+  /** at least one */
+  get fileCount(): number {
+    return Math.max(1, this.files.length)
+  }
+
+  /** The file of a frame or breakpoint, -1 for another source. */
+  fileOf(source: string | undefined): number {
+    return source === undefined ? 0 : this.files.indexOf(source)
+  }
+
+  viewOf(file: number): View | undefined {
+    return this.views.get(file)
+  }
+
+  /** Shows a file of the session in an editor; a stopped program is announced again. */
+  attachView(view: View, file = 0): void {
+    this.detachView(file)
+    this.views.set(file, view)
     const { editor, store } = view
     store.onToggle = (row, isSet) => this.events.emit('breakpointToggled', { line: toLine(row), isSet })
     this.isAdjusting = true
-    store.set(this.rows)
+    store.set(this.rows[file] ?? [])
     this.isAdjusting = false
-    store.onChange = this.onRowsChange
-    store.setVerified(this.verified)
+    store.onChange = rows => this.onRowsChange(file, rows)
+    store.setVerified(this.verifiedOf(file))
     if (this.isActive) {
-      this.wasReadOnly = editor.getReadOnly()
+      view.wasReadOnly = editor.getReadOnly()
       editor.setReadOnly(true)
     }
     if (this.state === 'stopped') {
@@ -111,20 +129,21 @@ export class DebugController {
     }
   }
 
-  /** The session goes on without an editor, `start` needs one again. */
-  detachView(): void {
-    const { view } = this
-    if (!view) return
-    this.rows = view.store.rows
-    view.store.onChange = () => {}
-    view.store.onToggle = () => {}
-    view.marker.clear()
-    if (this.isActive) view.editor.setReadOnly(this.wasReadOnly)
-    this.view = null
+  /** The session goes on without the editor (default: all of them), `start` needs them again. */
+  detachView(file?: number): void {
+    for (const [index, view] of [...this.views]) {
+      if (file !== undefined && index !== file) continue
+      this.rows[index] = view.store.rows
+      view.store.onChange = () => {}
+      view.store.onToggle = () => {}
+      view.marker.clear()
+      if (this.isActive) view.editor.setReadOnly(!!view.wasReadOnly)
+      this.views.delete(index)
+    }
   }
 
-  private onRowsChange = (rows: number[]) => {
-    this.events.emit('breakpointsChange', rows.map(toLine))
+  private onRowsChange(file: number, rows: number[]): void {
+    if (file === 0) this.events.emit('breakpointsChange', rows.map(toLine))
     if (this.isLaunched && !this.isAdjusting) void this.syncBreakpoints()
   }
 
@@ -136,17 +155,23 @@ export class DebugController {
 
   async start(): Promise<void> {
     if (this.isActive) await this.stop()
-    if (this.isActive || this.isDestroyed || !this.view) return // e.g. a second start was faster
+    if (this.isActive || this.isDestroyed) return // e.g. a second start was faster
+    const views = Array.from({ length: this.fileCount }, (_, file) => this.views.get(file))
+    if (!views.every(view => view !== undefined)) return
 
-    const { editor, store } = this.view
-    const { session } = editor
-    store.set(store.rows.filter(row => row < session.getLength()))
-    this.wasReadOnly = editor.getReadOnly()
-    editor.setReadOnly(true)
+    const files = views.map(({ editor, store }, file) => {
+      const { session } = editor
+      store.set(store.rows.filter(row => row < session.getLength()))
+      return { name: this.files[file], code: session.getValue() }
+    })
+    for (const view of this.views.values()) {
+      view.wasReadOnly = view.editor.getReadOnly()
+      view.editor.setReadOnly(true)
+    }
     this.setState('starting')
 
     const launching = this.tryTo(() =>
-      this.adapter.launch({ code: session.getValue(), breakpoints: this.requestedBreakpoints() })
+      this.adapter.launch({ code: files[0].code, breakpoints: this.requestedBreakpoints(), files })
     )
     this.launching = launching
     const failure = await launching
@@ -243,15 +268,17 @@ export class DebugController {
 
   private markSelected(): void {
     const frame = this.frames.find(({ id }) => id === this.selectedFrameId)
-    if (frame && frame.source === undefined) this.mark(frame.line, frame === this.frames[0] ? 'current' : 'frame')
-    else this.view?.marker.clear()
+    if (frame) this.mark(frame.line, frame === this.frames[0] ? 'current' : 'frame', this.fileOf(frame.source))
+    else this.clearMarkers()
   }
 
-  private mark(line: number, kind: 'current' | 'frame'): void {
-    if (!this.view) return
-    const { editor, marker } = this.view
+  private mark(line: number, kind: 'current' | 'frame', file: number): void {
+    this.clearMarkers()
+    const view = this.views.get(file)
+    if (!view) return
+    const { editor, marker } = view
     const row = toRow(line)
-    if (row < 0 || row >= editor.session.getLength()) return marker.clear()
+    if (row < 0 || row >= editor.session.getLength()) return
     // the cursor follows: a screen reader reads on there, F9 fits, folds open, Ace scrolls
     this.isMovingCursor = true
     editor.gotoLine(line, 0, false)
@@ -259,62 +286,101 @@ export class DebugController {
     marker.show(row, kind)
   }
 
+  private clearMarkers(): void {
+    for (const { marker } of this.views.values()) marker.clear()
+  }
+
   // ---- breakpoints ----
 
+  /** of the first file */
   get breakpoints(): number[] {
-    return (this.view?.store.rows ?? this.rows).map(toLine)
+    return this.breakpointsOf(0)
   }
 
   set breakpoints(lines: number[]) {
-    if (this.view) {
-      this.view.store.set(lines.map(toRow))
-      return
-    }
-    const rows = normalize(lines.map(toRow))
-    if (rows.join() === this.rows.join()) return
-    this.rows = rows
-    this.onRowsChange(rows)
+    this.setRows(0, lines.map(toRow))
+  }
+
+  /** 1-based lines */
+  breakpointsOf(file: number): number[] {
+    return this.rowsOf(file).map(toLine)
+  }
+
+  private rowsOf(file: number): number[] {
+    return this.views.get(file)?.store.rows ?? this.rows[file] ?? []
+  }
+
+  private setRows(file: number, rows: number[]): void {
+    const view = this.views.get(file)
+    if (view) return view.store.set(rows)
+    const next = normalize(rows)
+    if (next.join() === this.rowsOf(file).join()) return
+    this.rows[file] = next
+    this.onRowsChange(file, next)
   }
 
   /** Default: the line of the cursor, which needs a view. */
-  toggleBreakpoint(line?: number): void {
-    if (this.view) return this.view.store.toggle(toRow(line ?? toLine(this.view.editor.getCursorPosition().row)))
+  toggleBreakpoint(line?: number, file = 0): void {
+    const view = this.views.get(file)
+    if (view) return view.store.toggle(toRow(line ?? toLine(view.editor.getCursorPosition().row)))
     if (line === undefined) return
-    const isSet = !this.breakpoints.includes(line)
-    this.breakpoints = isSet ? [...this.breakpoints, line] : this.breakpoints.filter(l => l !== line)
+    const rows = this.rowsOf(file)
+    const isSet = !rows.includes(toRow(line))
+    this.setRows(file, isSet ? [...rows, toRow(line)] : rows.filter(row => row !== toRow(line)))
     this.events.emit('breakpointToggled', { line, isSet })
   }
 
-  private requestedBreakpoints() {
-    return this.breakpoints.map(line => ({ line }))
+  /** of all files, in their order */
+  private requestedRows(): { file: number; row: number }[] {
+    return Array.from({ length: this.fileCount }, (_, file) => file).flatMap(file =>
+      this.rowsOf(file).map(row => ({ file, row }))
+    )
+  }
+
+  private requestedBreakpoints(): SourceBreakpoint[] {
+    return this.requestedRows().map(({ file, row }) => {
+      const source = this.files[file]
+      return source === undefined ? { line: toLine(row) } : { line: toLine(row), source }
+    })
+  }
+
+  private verifiedOf(file: number): Map<number, boolean> {
+    return (this.verified[file] ??= new Map())
   }
 
   private async syncBreakpoints(): Promise<void> {
     const sync = ++this.syncs
-    const requested = this.requestedBreakpoints()
-    const answer = await this.attempt(() => this.adapter.setBreakpoints(requested), null)
+    const requested = this.requestedRows()
+    const answer = await this.attempt(() => this.adapter.setBreakpoints(this.requestedBreakpoints()), null)
     if (!answer || sync !== this.syncs || !this.isActive) return
 
     const placed = answer.slice(0, requested.length).map(({ line, verified }, i) => ({
-      requested: toRow(requested[i].line),
-      actual: toRow(line ?? requested[i].line),
+      ...requested[i],
+      actual: toRow(line ?? toLine(requested[i].row)),
       verified,
     }))
     // the breakpoints move to the rows where the adapter has placed them
-    const moved = new Map(placed.map(({ requested, actual }) => [requested, actual]))
     this.isAdjusting = true
-    this.breakpoints = this.breakpoints.map(line => toLine(moved.get(toRow(line)) ?? toRow(line)))
+    for (let file = 0; file < this.fileCount; file++) {
+      const moved = new Map(placed.filter(p => p.file === file).map(({ row, actual }) => [row, actual]))
+      this.setRows(
+        file,
+        this.rowsOf(file).map(row => moved.get(row) ?? row)
+      )
+    }
     this.isAdjusting = false
 
-    const before = new Map(this.verified)
-    this.verified.clear()
-    for (const { actual, verified } of placed)
-      this.verified.set(actual, verified || (this.verified.get(actual) ?? false))
-    this.view?.store.setVerified(this.verified)
+    const before = this.verified.map(map => new Map(map))
+    this.verified = []
+    for (const { file, actual, verified } of placed) {
+      const map = this.verifiedOf(file)
+      map.set(actual, verified || (map.get(actual) ?? false))
+    }
+    for (const [file, view] of this.views) view.store.setVerified(this.verifiedOf(file))
 
-    for (const { requested, actual, verified } of placed)
-      if (verified ? requested !== actual : before.get(actual) !== false)
-        this.events.emit('breakpointPlaced', { requested: toLine(requested), line: toLine(actual), verified })
+    for (const { file, row, actual, verified } of placed)
+      if (verified ? row !== actual : before[file]?.get(actual) !== false)
+        this.events.emit('breakpointPlaced', { requested: toLine(row), line: toLine(actual), verified })
   }
 
   // ---- events of the adapter ----
@@ -333,9 +399,13 @@ export class DebugController {
       case 'terminated':
         this.end()
         break
-      case 'breakpoint':
-        this.verified.set(toRow(event.breakpoint.line), event.breakpoint.verified)
-        this.view?.store.setVerified(this.verified)
+      case 'breakpoint': {
+        const { line, verified, source } = event.breakpoint
+        const file = this.fileOf(source)
+        if (file < 0) return
+        this.verifiedOf(file).set(toRow(line), verified)
+        this.views.get(file)?.store.setVerified(this.verifiedOf(file))
+      }
     }
   }
 
@@ -351,7 +421,7 @@ export class DebugController {
     this.frames = frames
     this.selectedFrameId = frameId
     if (frames.length || line === undefined) this.markSelected()
-    else this.mark(line, 'current')
+    else this.mark(line, 'current', 0)
 
     const scopes = frameId === undefined ? [] : await this.attempt(() => this.adapter.scopes(frameId), [])
     if (position !== this.position) return
@@ -369,7 +439,7 @@ export class DebugController {
   private setRunning(): void {
     if (this.state === 'running') return
     this.position++
-    this.view?.marker.clear()
+    this.clearMarkers()
     this.setState('running')
     this.events.emit('continued', undefined)
   }
@@ -378,10 +448,12 @@ export class DebugController {
     if (!this.isActive) return
     this.position++
     this.isLaunched = false
-    this.view?.marker.clear()
-    this.verified.clear()
-    this.view?.store.setVerified(this.verified)
-    this.view?.editor.setReadOnly(this.wasReadOnly)
+    this.clearMarkers()
+    this.verified = []
+    for (const view of this.views.values()) {
+      view.store.setVerified(new Map())
+      view.editor.setReadOnly(!!view.wasReadOnly)
+    }
     this.setState('terminated')
     this.events.emit('terminated', undefined)
     this.onEnd?.()

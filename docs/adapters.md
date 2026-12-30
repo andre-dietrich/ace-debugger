@@ -9,7 +9,9 @@ An adapter runs the program and answers questions about it. The interface is
 
 - Lines start at 1. The first frame of `stackTrace()` is the innermost one.
 - `launch` starts the program and stops it at the first line. It resolves when
-  the program was accepted and rejects, for example, with a syntax error.
+  the program was accepted and rejects, for example, with a syntax error. It gets
+  `code` of the first file and `files`, all of them with their names; an adapter
+  for one language without files needs `code` only.
 - After `next`, `stepIn`, `stepOut` and `continue` the program counts as
   running, until the adapter emits `stopped` or `terminated`. The methods
   resolve at once, they do not wait for the stop.
@@ -19,7 +21,10 @@ An adapter runs the program and answers questions about it. The interface is
   there. `verified: false` draws a hollow dot.
 - `variablesReference` is a number of your choice that stands for the children of a
   value, 0 for none. It has to be valid until the program continues.
-- Frames that are not in the editor get a `source`, a name for the user.
+- The `source` of a frame or breakpoint is the name of its file, as given in
+  `files`; `undefined` stands for the first file. A name that is not in `files`
+  is shown to the user as another source. Breakpoints of `setBreakpoints` carry
+  the `source` of their file in the same way.
 - `capabilities` are read when the overlay is attached.
 - Yield to the event loop in long runs (`await new Promise(r => setTimeout(r))`),
   otherwise the page freezes and `pause` never arrives.
@@ -89,7 +94,6 @@ CodeRunner:
 import { createDapAdapter, ContentLengthParser, frameContentLength } from 'ace-debugger/adapters/dap'
 
 createDapAdapter({
-  source: { path: 'main.c' }, // the file name in `data`
   prepare: code => uploadAndCompile(code), // `data`, then `compile` with `gcc -g -O0 main.c -o a.out`
   transport: () => {
     const messages = new Set()
@@ -105,7 +109,8 @@ createDapAdapter({
 })
 ```
 
-`uploadAndCompile`, `exec`, `stdin` and `stop` stand for the CodeRunner client. To be checked there:
+`uploadAndCompile`, `exec`, `stdin` and `stop` stand for the CodeRunner client. The files get their
+names from `files` of `attachDebugger`, the same names as in `data`. To be checked there:
 
 - The CodeRunner starts programs in a terminal (pexpect), which changes line ends and
   cuts long lines. `stty raw -echo` is meant to turn this off.

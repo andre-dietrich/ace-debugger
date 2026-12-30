@@ -62,12 +62,24 @@ The JavaScript adapter then uses the global `Interpreter`.
 | `labels` | English | texts, see `DEFAULT_LABELS` |
 | `onOutput` | | output of the program: `{ category, output }` |
 | `onStateChange` | | `idle`, `starting`, `running`, `stopped`, `terminated` |
+| `files` | one file without a name | the names of the files, one per editor, see below |
 
 The editor element is never moved. A panel beside the code is a matter of your layout: pass
 an element as `panelContainer`. Do this always if a framework like Elm or React manages the
 surrounding DOM, since it does not expect a new sibling.
 
 The editor is read-only during a session.
+
+A program of several files gets several editors, one per file:
+
+```js
+attachDebugger([mainEditor, utilEditor], { adapter, files: ['main.c', 'util.c'] })
+```
+
+The adapter reports the file of every stack frame and breakpoint by its name, the session marks
+the line in the matching editor and sends the breakpoints of every editor with the name of its
+file. Toolbar and panel exist once, at the first editor. A name the session has no editor for is
+shown as another source.
 
 ## Methods
 
@@ -76,17 +88,18 @@ The editor is read-only during a session.
 | `start()`, `stop()` | `start()` during a session restarts the program |
 | `continue()`, `next()`, `stepIn()`, `stepOut()`, `pause()` | |
 | `state` | see `onStateChange` |
-| `breakpoints` | lines, starting at 1, read and write |
-| `toggleBreakpoint(line?)` | default: the line of the cursor |
+| `breakpoints` | lines of the first file, starting at 1, read and write |
+| `breakpointsOf(file)` | lines of the file with this index |
+| `toggleBreakpoint(line?, file?)` | default: the line of the cursor in the first file |
 | `selectFrame(id)` | |
 | `on(event, listener)` | `stateChange`, `breakpointsChange`, `stopped`, `output`; returns a function that unsubscribes |
-| `detach()` | removes everything from the editor, the program goes on |
-| `attach(editor, options?)` | shows the session in an editor again; options: `panelContainer`, `toolbarContainer`, `panel`, `toolbar`, `keyboard`, default: the last ones |
+| `detach(file?)` | removes everything from the editor of the file, default: from all; the program goes on |
+| `attach(editor, options?)` | shows a file in an editor again; options: `file` (index, default 0), `panelContainer`, `toolbarContainer`, `panel`, `toolbar`, `keyboard`, default: the last ones |
 | `destroy()` | removes everything and ends the session |
 
 `detach()` and `attach()` are for pages that rebuild their DOM, like a slide that is left and
 visited again: the program keeps running without an editor, and `attach()` shows it in the new
-one, including the stopped line and the values. `start()` needs an editor.
+one, including the stopped line and the values. `start()` needs an editor for every file.
 
 `stopped` carries `frames`, `scopes` and a function `variables(reference)`, enough for a panel
 of your own together with `panel: false`.
@@ -132,10 +145,13 @@ createDapAdapter({
 |---|---|
 | `transport` | a function that connects, called for every launch; a single `Transport` works for one launch only |
 | `launch` or `attach` | returns the arguments of the request, they depend on the debugger |
-| `source` | the file in the editor: `{ path }`, `{ sourceReference }` or a function. A path without a directory matches the file name |
-| `breakpointSource` | the source for breakpoints, if `source` is a function |
+| `source` | the source of the first file, if its name does not match: `{ path }`, `{ sourceReference }` or a function. A path without a directory matches the file name |
+| `breakpointSource` | the source for breakpoints of the first file, if `source` is a function |
 | `prepare` | runs before every launch, e.g. to upload and compile the code |
 | `threadId` | default: the thread that has stopped |
+
+Files are matched by their name without directory, so `files: ['main.c']` of `attachDebugger`
+finds `/tmp/build/main.c` of the debugger, and breakpoints go to the source `{ path: 'main.c' }`.
 
 If the program has not stopped 500 ms after the launch, the adapter pauses it. Pass
 `stopOnEntry: false` in the launch arguments to let it run.

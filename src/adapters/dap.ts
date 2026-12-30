@@ -15,9 +15,13 @@ export type DapAdapterOptions = {
   launch?: (code: string) => object
   /** Arguments of the `attach` request, instead of `launch`. */
   attach?: (code: string) => object
-  /** The source that is shown in the editor. A path without a directory matches the file name only. */
-  source: { path: string } | { sourceReference: number } | ((source: DapSource) => boolean)
-  /** The source for `setBreakpoints`, required if `source` is a function. */
+  /**
+   * The source of the first file, if the file names of `launch` do not match
+   * it: `{ path }`, `{ sourceReference }` or a function. A path without a
+   * directory matches the file name only.
+   */
+  source?: { path: string } | { sourceReference: number } | ((source: DapSource) => boolean)
+  /** The source for `setBreakpoints` of the first file, if `source` is a function. */
   breakpointSource?: DapSource
   /** Runs before every launch, e.g. to upload and compile the code. */
   prepare?: (code: string) => Promise<void>
@@ -33,7 +37,7 @@ const ENTRY_TIMEOUT = 500
 
 const basename = (path: string) => path.split(/[\\/]/).pop()!
 
-function createMatcher(source: DapAdapterOptions['source']): (source: DapSource) => boolean {
+function createMatcher(source: NonNullable<DapAdapterOptions['source']>): (source: DapSource) => boolean {
   if (typeof source === 'function') return source
   if ('sourceReference' in source) return ({ sourceReference }) => sourceReference === source.sourceReference
   const { path } = source
@@ -122,16 +126,35 @@ type Session = {
   hasStopped: boolean
   canTerminate: boolean
   exitCode?: number
+  /** files that have breakpoints on the server */
+  sent: Set<string | undefined>
 }
 
 /** Client for every debugger that speaks the Debug Adapter Protocol. */
 export function createDapAdapter(options: DapAdapterOptions): DebugAdapter {
   if (!options.launch === !options.attach) throw new Error('ace-debugger: the DAP adapter needs either launch or attach')
   const { source, prepare, clientID = 'ace-debugger' } = options
-  const isEditorSource = createMatcher(source)
-  const breakpointSource: DapSource | undefined =
+  const isFirstSource = source && createMatcher(source)
+  const firstSource: DapSource | undefined =
     options.breakpointSource ??
-    (typeof source === 'function' ? undefined : 'path' in source ? { ...source, name: basename(source.path) } : source)
+    (!source || typeof source === 'function' ? undefined : 'path' in source ? { ...source, name: basename(source.path) } : source)
+  /** the names of the files, from `launch` */
+  let names: (string | undefined)[] = []
+
+  /** The file of a DAP source: its name, undefined for a first file without a name, null for another source. */
+  function fileOf(source: DapSource | undefined): string | undefined | null {
+    if (!source) return null
+    if (isFirstSource?.(source)) return names[0]
+    const path = source.path && basename(source.path)
+    const name = path ? names.find(name => name !== undefined && basename(name) === path) : undefined
+    return name === undefined ? null : name
+  }
+
+  /** The source for `setBreakpoints` of a file, undefined if there is none. */
+  function sourceOf(name: string | undefined): DapSource | undefined {
+    if (name === names[0] && firstSource) return firstSource
+    return name === undefined ? undefined : { name: basename(name), path: name }
+  }
 
   const capabilities: Capabilities = {
     supportsStepIn: true,
@@ -185,8 +208,9 @@ export function createDapAdapter(options: DapAdapterOptions): DebugAdapter {
       }
       case 'breakpoint': {
         const { line, verified, message, source } = body.breakpoint
-        if (line === undefined || (source && !isEditorSource(source))) return
-        return emit({ event, breakpoint: { line, verified, message } })
+        const file = source ? fileOf(source) : names[0]
+        if (line === undefined || file === null) return
+        return emit({ event, breakpoint: { line, verified, message, source: file } })
       }
       case 'exited':
         current.exitCode = body.exitCode
@@ -196,8 +220,9 @@ export function createDapAdapter(options: DapAdapterOptions): DebugAdapter {
     }
   }
 
-  async function launch(code: string, breakpoints: SourceBreakpoint[]): Promise<void> {
+  async function launch(code: string, breakpoints: SourceBreakpoint[], files: { name?: string }[]): Promise<void> {
     if (session) hangUp(session) // without an event, it would end the new session
+    names = files.map(({ name }) => name)
     await prepare?.(code)
     const transport = await connect()
 
@@ -222,6 +247,7 @@ export function createDapAdapter(options: DapAdapterOptions): DebugAdapter {
       isRunning: false,
       hasStopped: false,
       canTerminate: false,
+      sent: new Set(),
     }
     session = current
 
@@ -241,7 +267,7 @@ export function createDapAdapter(options: DapAdapterOptions): DebugAdapter {
       const launched = connection.request(options.launch ? 'launch' : 'attach', args)
       await Promise.race([isInitialized, launched.then(() => isInitialized)])
       current.isRunning = true
-      if (breakpointSource) await setBreakpoints(current, breakpoints)
+      await setBreakpoints(current, breakpoints)
       if (server.supportsConfigurationDoneRequest) await connection.request('configurationDone')
       await launched
 
@@ -258,12 +284,34 @@ export function createDapAdapter(options: DapAdapterOptions): DebugAdapter {
     }
   }
 
-  async function setBreakpoints({ connection }: Session, breakpoints: SourceBreakpoint[]): Promise<Breakpoint[]> {
-    const answer = await connection.request('setBreakpoints', { source: breakpointSource, breakpoints })
-    return breakpoints.map(({ line }, i) => {
-      const placed = answer.breakpoints?.[i]
-      return { line: placed?.line ?? line, verified: !!placed?.verified, message: placed?.message }
+  /** One request per file, a file that lost all its breakpoints gets an empty one. */
+  async function setBreakpoints({ connection, sent }: Session, breakpoints: SourceBreakpoint[]): Promise<Breakpoint[]> {
+    const groups = new Map<string | undefined, number[]>()
+    breakpoints.forEach(({ source }, i) => {
+      const name = source ?? names[0]
+      groups.set(name, [...(groups.get(name) ?? []), i])
     })
+    for (const name of sent) if (!groups.has(name)) groups.set(name, [])
+
+    const placed: Breakpoint[] = breakpoints.map(({ line }) => ({ line, verified: false }))
+    for (const [name, indices] of groups) {
+      const source = sourceOf(name)
+      if (!source) continue
+      if (indices.length) sent.add(name)
+      else sent.delete(name)
+      const answer = await connection.request('setBreakpoints', {
+        source,
+        breakpoints: indices.map(i => {
+          const { line, condition } = breakpoints[i]
+          return condition === undefined ? { line } : { line, condition }
+        }),
+      })
+      indices.forEach((i, k) => {
+        const found = answer.breakpoints?.[k]
+        placed[i] = { line: found?.line ?? breakpoints[i].line, verified: !!found?.verified, message: found?.message }
+      })
+    }
+    return placed
   }
 
   function request(command: string, args?: object): Promise<any> {
@@ -276,10 +324,10 @@ export function createDapAdapter(options: DapAdapterOptions): DebugAdapter {
 
   return {
     capabilities,
-    launch: ({ code, breakpoints }) => launch(code, breakpoints),
+    launch: ({ code, breakpoints, files = [{ code }] }) => launch(code, breakpoints, files),
 
     async setBreakpoints(breakpoints) {
-      if (session && breakpointSource) return setBreakpoints(session, breakpoints)
+      if (session) return setBreakpoints(session, breakpoints)
       return breakpoints.map(({ line }) => ({ line, verified: false }))
     },
 
@@ -298,13 +346,10 @@ export function createDapAdapter(options: DapAdapterOptions): DebugAdapter {
 
     async stackTrace() {
       const { stackFrames = [] } = await request('stackTrace', { threadId: session?.threadId, startFrame: 0, levels: 50 })
-      return stackFrames.map(({ id, name, line, column, source }: any) => ({
-        id,
-        name,
-        line,
-        column,
-        source: source && isEditorSource(source) ? undefined : (source?.name ?? source?.path ?? 'unknown'),
-      }))
+      return stackFrames.map(({ id, name, line, column, source }: any) => {
+        const file = fileOf(source)
+        return { id, name, line, column, source: file === null ? (source?.name ?? source?.path ?? 'unknown') : file }
+      })
     },
 
     scopes: async (frameId): Promise<Scope[]> => (await request('scopes', { frameId })).scopes ?? [],

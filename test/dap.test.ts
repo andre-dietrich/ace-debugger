@@ -67,7 +67,7 @@ function create(handlers: Handlers = {}, options: Partial<DapAdapterOptions> = {
   events = []
   adapter.onEvent(e => events.push(e))
 }
-const launch = () => adapter.launch({ code: 'int main', breakpoints: [{ line: 3 }] })
+const launch = () => adapter.launch({ code: 'int main', breakpoints: [{ line: 3 }], files: [{ code: 'int main' }] })
 const last = () => server.requests[server.requests.length - 1]
 const count = (kind: string) => events.filter(e => e.event === kind).length
 
@@ -306,5 +306,58 @@ describe('events', () => {
     expect(count('terminated')).toBe(1)
     expect(events).toContainEqual({ event: 'output', category: 'stderr', output: expect.stringContaining('gone') })
     await expect(adapter.next()).rejects.toThrow()
+  })
+})
+
+describe('several files', () => {
+  const files = [{ name: 'main.c', code: '' }, { name: 'lib/util.c', code: '' }]
+  const setBreakpointRequests = () =>
+    server.requests.filter(({ command }) => command === 'setBreakpoints').map(({ arguments: args }) => args)
+
+  it('sends the breakpoints of every file to its source', async () => {
+    create({}, { source: undefined })
+    await adapter.launch({
+      code: '',
+      files,
+      breakpoints: [
+        { line: 3, source: 'main.c' },
+        { line: 1, source: 'lib/util.c' },
+        { line: 5, source: 'main.c', condition: 'x > 1' },
+      ],
+    })
+    expect(setBreakpointRequests()).toEqual([
+      { source: { name: 'main.c', path: 'main.c' }, breakpoints: [{ line: 3 }, { line: 5, condition: 'x > 1' }] },
+      { source: { name: 'util.c', path: 'lib/util.c' }, breakpoints: [{ line: 1 }] },
+    ])
+    const placed = await adapter.setBreakpoints([{ line: 2, source: 'lib/util.c' }])
+    expect(placed).toEqual([{ line: 2, verified: true, message: undefined }])
+    // main.c lost its breakpoints
+    expect(setBreakpointRequests().slice(2)).toEqual([
+      { source: { name: 'util.c', path: 'lib/util.c' }, breakpoints: [{ line: 2 }] },
+      { source: { name: 'main.c', path: 'main.c' }, breakpoints: [] },
+    ])
+  })
+
+  it('names the file of frames and breakpoints by the file name', async () => {
+    create(
+      {
+        stackTrace: (_, reply) =>
+          reply({
+            stackFrames: [
+              { id: 1, name: 'f', line: 3, source: { path: '/runs/x/lib/util.c' } },
+              { id: 2, name: 'main', line: 9, source: { name: 'main.c', path: '/runs/x/main.c' } },
+              { id: 3, name: 'qsort', line: 1, source: { path: '/usr/lib/libc.so' } },
+            ],
+          }),
+      },
+      { source: undefined }
+    )
+    await adapter.launch({ code: '', files, breakpoints: [] })
+    expect((await adapter.stackTrace()).map(({ source }) => source)).toEqual(['lib/util.c', 'main.c', '/usr/lib/libc.so'])
+    server.emit('breakpoint', { reason: 'changed', breakpoint: { line: 4, verified: true, source: { path: '/runs/x/lib/util.c' } } })
+    server.emit('breakpoint', { reason: 'changed', breakpoint: { line: 4, verified: true, source: { path: '/usr/lib/libc.so' } } })
+    expect(events.filter(e => e.event === 'breakpoint')).toEqual([
+      { event: 'breakpoint', breakpoint: { line: 4, verified: true, message: undefined, source: 'lib/util.c' } },
+    ])
   })
 })

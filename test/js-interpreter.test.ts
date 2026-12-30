@@ -37,7 +37,7 @@ async function until<K extends DebugEvent['event']>(kind: K): Promise<Extract<De
 }
 
 const launch = async (code: string, ...lines: number[]) => {
-  await adapter.launch({ code, breakpoints: lines.map(line => ({ line })) })
+  await adapter.launch({ code, breakpoints: lines.map(line => ({ line })), files: [{ code }] })
   return until('stopped')
 }
 const go = async (command: 'next' | 'stepIn' | 'stepOut' | 'continue') => {
@@ -320,12 +320,12 @@ describe('output and end', () => {
   })
 
   it('rejects a syntax error', async () => {
-    await expect(adapter.launch({ code: 'var x = ;', breakpoints: [] })).rejects.toThrow(/SyntaxError: .*\(1:8\)/)
+    await expect(adapter.launch({ code: 'var x = ;', breakpoints: [], files: [{ code: 'var x = ;' }] })).rejects.toThrow(/SyntaxError: .*\(1:8\)/)
     expect(events).toEqual([])
   })
 
   it('ends at once if there is nothing to run', async () => {
-    await adapter.launch({ code: 'function f() {}', breakpoints: [] })
+    await adapter.launch({ code: 'function f() {}', breakpoints: [], files: [{ code: 'function f() {}' }] })
     await until('terminated')
   })
 

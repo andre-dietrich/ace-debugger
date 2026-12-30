@@ -13,16 +13,17 @@ export type Capabilities = {
   supportsConditionalBreakpoints?: boolean
 }
 
-export type SourceBreakpoint = { line: number; condition?: string }
+/** `source`: the file by name, undefined = the first file */
+export type SourceBreakpoint = { line: number; condition?: string; source?: string }
 
-export type Breakpoint = { line: number; verified: boolean; message?: string }
+export type Breakpoint = { line: number; verified: boolean; message?: string; source?: string }
 
 export type StackFrame = {
   id: number
   name: string
   line: number
   column?: number
-  /** undefined = the document in the editor */
+  /** the file by name, undefined = the first file; a name without an editor is another source */
   source?: string
 }
 
@@ -58,7 +59,13 @@ export interface DebugAdapter {
    * Starts the program and stops it at the first line. The adapter emits
    * `stopped` when it is ready, the promise resolves when the launch was accepted.
    */
-  launch(args: { code: string; breakpoints: SourceBreakpoint[] }): Promise<void>
+  launch(args: {
+    /** of the first file */
+    code: string
+    breakpoints: SourceBreakpoint[]
+    /** all files; adapters for one file need `code` only */
+    files: { name?: string; code: string }[]
+  }): Promise<void>
   /** Replaces all breakpoints; the result has the order of the request. */
   setBreakpoints(breakpoints: SourceBreakpoint[]): Promise<Breakpoint[]>
   continue(): Promise<void>

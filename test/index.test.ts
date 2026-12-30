@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { attachDebugger, type AttachOptions, type DebuggerHandle } from '../src/index'
 import { createFakeAdapter, settle, type FakeAdapter } from './fake-adapter'
-import { createFakeEditor, FakeRange, type FakeEditor } from './fake-ace'
+import { createFakeEditor, FakeRange, gutterClick, type FakeEditor } from './fake-ace'
 
 let editor: FakeEditor
 let adapter: FakeAdapter
@@ -321,5 +321,112 @@ describe('detach and attach', () => {
     expect(handle.state).toBe('terminated')
     handle.attach(editor)
     expect(own().length).toBe(0)
+  })
+})
+
+describe('several files', () => {
+  let second: FakeEditor
+  const rows = (editor: FakeEditor) => Object.values(editor.session.getMarkers()).map(({ range }) => range.startRow)
+  const said = async () => {
+    await new Promise(r => setTimeout(r, 130))
+    return $('.acedbg-announcer')!.textContent!.trim()
+  }
+  beforeEach(() => {
+    document.body.insertAdjacentHTML('beforeend', '<div id="second"></div>')
+    second = createFakeEditor({ container: $('#second')!, lines: ['int helper() {', '  return 1;', '}'] })
+  })
+  const attachBoth = () => {
+    const handle = attachDebugger([editor, second], { adapter, files: ['main.c', 'util.c'] })
+    handles.push(handle)
+    return handle
+  }
+
+  it('has one toolbar and one panel, at the first editor', () => {
+    attachBoth()
+    expect(document.querySelectorAll('.acedbg-toolbar').length).toBe(1)
+    expect(document.querySelectorAll('.acedbg-panel').length).toBe(1)
+    expect($('#editor > .acedbg-toolbar')).not.toBeNull()
+    expect($('#editor + .acedbg-panel-host')).not.toBeNull()
+    expect(document.querySelectorAll('.acedbg-announcer').length).toBe(1)
+  })
+
+  it('launches all files and names the file of every breakpoint', async () => {
+    const handle = attachBoth()
+    handle.breakpoints = [2]
+    second._emit('guttermousedown', gutterClick(1))
+    expect(handle.breakpointsOf(1)).toEqual([2])
+    expect(Object.keys(second.session.drawn())).toEqual(['1'])
+    await handle.start()
+    expect(adapter.launch).toHaveBeenCalledWith({
+      code: editor.session.getValue(),
+      breakpoints: [
+        { line: 2, source: 'main.c' },
+        { line: 2, source: 'util.c' },
+      ],
+      files: [
+        { name: 'main.c', code: editor.session.getValue() },
+        { name: 'util.c', code: second.session.getValue() },
+      ],
+    })
+    expect(editor.getReadOnly()).toBe(true)
+    expect(second.getReadOnly()).toBe(true)
+    handle.toggleBreakpoint(3, 1)
+    expect(adapter.setBreakpoints).toHaveBeenLastCalledWith([
+      { line: 2, source: 'main.c' },
+      { line: 2, source: 'util.c' },
+      { line: 3, source: 'util.c' },
+    ])
+    adapter.emit({ event: 'terminated' })
+    expect(second.getReadOnly()).toBe(false)
+  })
+
+  it('marks and reads the line in the editor of the file', async () => {
+    const handle = attachBoth()
+    await handle.start()
+    adapter.frames = [
+      { id: 1, name: 'helper', line: 2, source: 'util.c' },
+      { id: 2, name: 'main', line: 7, source: 'main.c' },
+      { id: 3, name: 'start', line: 1, source: 'crt0.s' },
+    ]
+    adapter.emit({ event: 'stopped', reason: 'breakpoint' })
+    await settle()
+    expect(rows(editor)).toEqual([])
+    expect(rows(second)).toEqual([1])
+    expect(second.cursor.row).toBe(1)
+    expect($('.acedbg-status')!.textContent).toBe('Stopped at line 2 in helper')
+    expect(await said()).toBe('Line 2 in helper: return 1;')
+
+    await handle.selectFrame(2)
+    expect(rows(editor)).toEqual([6])
+    expect(rows(second)).toEqual([])
+    await handle.selectFrame(3)
+    expect(rows(editor)).toEqual([])
+    expect(rows(second)).toEqual([])
+  })
+
+  it('detaches and attaches one file', async () => {
+    document.body.insertAdjacentHTML('beforeend', '<div id="third"></div>')
+    const third = createFakeEditor({ container: $('#third')!, lines: second.session.getValue().split('\n') })
+    const handle = attachBoth()
+    handle.toggleBreakpoint(2, 1)
+    await handle.start()
+    adapter.frames = [{ id: 1, name: 'helper', line: 2, source: 'util.c' }]
+    adapter.emit({ event: 'stopped', reason: 'breakpoint' })
+    await settle()
+
+    handle.detach(1)
+    expect(second.getReadOnly()).toBe(false)
+    expect(rows(second)).toEqual([])
+    expect($('.acedbg-toolbar')).not.toBeNull()
+    expect(handle.breakpointsOf(1)).toEqual([2])
+
+    handle.attach(third, { file: 1 })
+    expect(third.getReadOnly()).toBe(true)
+    expect(Object.keys(third.session.drawn())).toEqual(['1'])
+    expect(rows(third)).toEqual([1])
+
+    handle.detach()
+    expect(own().length).toBe(0)
+    expect(handle.state).toBe('stopped')
   })
 })

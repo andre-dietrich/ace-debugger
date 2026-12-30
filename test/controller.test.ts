@@ -57,6 +57,7 @@ describe('a session', () => {
     expect(adapter.launch).toHaveBeenCalledWith({
       code: editor.session.getValue(),
       breakpoints: [{ line: 2 }, { line: 5 }],
+      files: [{ name: undefined, code: editor.session.getValue() }],
     })
   })
 
