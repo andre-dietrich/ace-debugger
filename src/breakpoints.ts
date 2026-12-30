@@ -2,7 +2,7 @@ import type { AceEditorLike, AceSessionLike, Delta } from './ace-types'
 
 const CLASS = 'acedbg-breakpoint'
 
-const normalize = (rows: number[]) =>
+export const normalize = (rows: number[]) =>
   [...new Set(rows)].filter(row => Number.isInteger(row) && row >= 0).sort((a, b) => a - b)
 
 /** Ace does not move breakpoints when lines are inserted or removed. */
@@ -62,12 +62,6 @@ export class BreakpointStore {
   setVerified(verified: Map<number, boolean>): void {
     this.unverified = new Set([...verified].filter(([, ok]) => !ok).map(([row]) => row))
     this.draw()
-  }
-
-  /** Moves breakpoints to the rows where the adapter has placed them. */
-  applyAdjustment(reported: { requested: number; actual: number }[]): void {
-    const moved = new Map(reported.map(({ requested, actual }) => [requested, actual]))
-    this.set(this.rows.map(row => moved.get(row) ?? row))
   }
 
   destroy(): void {

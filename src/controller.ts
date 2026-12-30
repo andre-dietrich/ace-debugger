@@ -1,5 +1,5 @@
 import type { AceEditorLike } from './ace-types'
-import type { BreakpointStore } from './breakpoints'
+import { normalize, type BreakpointStore } from './breakpoints'
 import { Emitter } from './emitter'
 import type { Labels } from './labels'
 import type { CurrentLineMarker } from './marker'
@@ -42,12 +42,15 @@ export type ControllerEvents = {
 
 type Failure = { error: unknown }
 
+/** The editor-bound parts, they can change while the session goes on. */
+export type View = { editor: AceEditorLike; store: BreakpointStore; marker: CurrentLineMarker }
+
 type Dependencies = {
-  editor: AceEditorLike
   adapter: DebugAdapter
-  breakpoints: BreakpointStore
-  marker: CurrentLineMarker
   labels: Labels
+  editor?: AceEditorLike
+  breakpoints?: BreakpointStore
+  marker?: CurrentLineMarker
 }
 
 export class DebugController {
@@ -58,11 +61,12 @@ export class DebugController {
   /** true while the cursor follows the program */
   isMovingCursor = false
 
-  private readonly editor: AceEditorLike
   private readonly adapter: DebugAdapter
-  private readonly store: BreakpointStore
-  private readonly marker: CurrentLineMarker
   private readonly labels: Labels
+  private view: View | null = null
+  /** the breakpoints while there is no view */
+  private rows: number[] = []
+  private lastStop: StoppedInfo | null = null
   private readonly unsubscribe: () => void
 
   private isDestroyed = false
@@ -77,18 +81,51 @@ export class DebugController {
   private syncs = 0
   private verified = new Map<number, boolean>()
 
-  constructor({ editor, adapter, breakpoints, marker, labels }: Dependencies) {
-    this.editor = editor
+  constructor({ adapter, labels, editor, breakpoints, marker }: Dependencies) {
     this.adapter = adapter
-    this.store = breakpoints
-    this.marker = marker
     this.labels = labels
     this.unsubscribe = adapter.onEvent(event => this.onEvent(event))
-    breakpoints.onToggle = (row, isSet) => this.events.emit('breakpointToggled', { line: toLine(row), isSet })
-    breakpoints.onChange = rows => {
-      this.events.emit('breakpointsChange', rows.map(toLine))
-      if (this.isLaunched && !this.isAdjusting) void this.syncBreakpoints()
+    if (editor && breakpoints && marker) this.attachView({ editor, store: breakpoints, marker })
+  }
+
+  // ---- view ----
+
+  /** Shows the session in an editor; a stopped program is announced again. */
+  attachView(view: View): void {
+    this.detachView()
+    this.view = view
+    const { editor, store } = view
+    store.onToggle = (row, isSet) => this.events.emit('breakpointToggled', { line: toLine(row), isSet })
+    this.isAdjusting = true
+    store.set(this.rows)
+    this.isAdjusting = false
+    store.onChange = this.onRowsChange
+    store.setVerified(this.verified)
+    if (this.isActive) {
+      this.wasReadOnly = editor.getReadOnly()
+      editor.setReadOnly(true)
     }
+    if (this.state === 'stopped') {
+      this.markSelected()
+      if (this.lastStop) this.events.emit('stopped', this.lastStop)
+    }
+  }
+
+  /** The session goes on without an editor, `start` needs one again. */
+  detachView(): void {
+    const { view } = this
+    if (!view) return
+    this.rows = view.store.rows
+    view.store.onChange = () => {}
+    view.store.onToggle = () => {}
+    view.marker.clear()
+    if (this.isActive) view.editor.setReadOnly(this.wasReadOnly)
+    this.view = null
+  }
+
+  private onRowsChange = (rows: number[]) => {
+    this.events.emit('breakpointsChange', rows.map(toLine))
+    if (this.isLaunched && !this.isAdjusting) void this.syncBreakpoints()
   }
 
   private get isActive() {
@@ -99,12 +136,13 @@ export class DebugController {
 
   async start(): Promise<void> {
     if (this.isActive) await this.stop()
-    if (this.isActive || this.isDestroyed) return // e.g. a second start was faster
+    if (this.isActive || this.isDestroyed || !this.view) return // e.g. a second start was faster
 
-    const { session } = this.editor
-    this.store.set(this.store.rows.filter(row => row < session.getLength()))
-    this.wasReadOnly = this.editor.getReadOnly()
-    this.editor.setReadOnly(true)
+    const { editor, store } = this.view
+    const { session } = editor
+    store.set(store.rows.filter(row => row < session.getLength()))
+    this.wasReadOnly = editor.getReadOnly()
+    editor.setReadOnly(true)
     this.setState('starting')
 
     const launching = this.tryTo(() =>
@@ -175,8 +213,7 @@ export class DebugController {
     this.unsubscribe()
     this.launching = null
     if (isActive) this.end()
-    this.marker.clear()
-    this.store.onChange = () => {}
+    this.detachView()
     this.events.clear()
 
     const close = async () => {
@@ -207,31 +244,45 @@ export class DebugController {
   private markSelected(): void {
     const frame = this.frames.find(({ id }) => id === this.selectedFrameId)
     if (frame && frame.source === undefined) this.mark(frame.line, frame === this.frames[0] ? 'current' : 'frame')
-    else this.marker.clear()
+    else this.view?.marker.clear()
   }
 
   private mark(line: number, kind: 'current' | 'frame'): void {
+    if (!this.view) return
+    const { editor, marker } = this.view
     const row = toRow(line)
-    if (row < 0 || row >= this.editor.session.getLength()) return this.marker.clear()
+    if (row < 0 || row >= editor.session.getLength()) return marker.clear()
     // the cursor follows: a screen reader reads on there, F9 fits, folds open, Ace scrolls
     this.isMovingCursor = true
-    this.editor.gotoLine(line, 0, false)
+    editor.gotoLine(line, 0, false)
     this.isMovingCursor = false
-    this.marker.show(row, kind)
+    marker.show(row, kind)
   }
 
   // ---- breakpoints ----
 
   get breakpoints(): number[] {
-    return this.store.rows.map(toLine)
+    return (this.view?.store.rows ?? this.rows).map(toLine)
   }
 
   set breakpoints(lines: number[]) {
-    this.store.set(lines.map(toRow))
+    if (this.view) {
+      this.view.store.set(lines.map(toRow))
+      return
+    }
+    const rows = normalize(lines.map(toRow))
+    if (rows.join() === this.rows.join()) return
+    this.rows = rows
+    this.onRowsChange(rows)
   }
 
-  toggleBreakpoint(line: number = toLine(this.editor.getCursorPosition().row)): void {
-    this.store.toggle(toRow(line))
+  /** Default: the line of the cursor, which needs a view. */
+  toggleBreakpoint(line?: number): void {
+    if (this.view) return this.view.store.toggle(toRow(line ?? toLine(this.view.editor.getCursorPosition().row)))
+    if (line === undefined) return
+    const isSet = !this.breakpoints.includes(line)
+    this.breakpoints = isSet ? [...this.breakpoints, line] : this.breakpoints.filter(l => l !== line)
+    this.events.emit('breakpointToggled', { line, isSet })
   }
 
   private requestedBreakpoints() {
@@ -249,15 +300,17 @@ export class DebugController {
       actual: toRow(line ?? requested[i].line),
       verified,
     }))
+    // the breakpoints move to the rows where the adapter has placed them
+    const moved = new Map(placed.map(({ requested, actual }) => [requested, actual]))
     this.isAdjusting = true
-    this.store.applyAdjustment(placed)
+    this.breakpoints = this.breakpoints.map(line => toLine(moved.get(toRow(line)) ?? toRow(line)))
     this.isAdjusting = false
 
     const before = new Map(this.verified)
     this.verified.clear()
     for (const { actual, verified } of placed)
       this.verified.set(actual, verified || (this.verified.get(actual) ?? false))
-    this.store.setVerified(this.verified)
+    this.view?.store.setVerified(this.verified)
 
     for (const { requested, actual, verified } of placed)
       if (verified ? requested !== actual : before.get(actual) !== false)
@@ -282,7 +335,7 @@ export class DebugController {
         break
       case 'breakpoint':
         this.verified.set(toRow(event.breakpoint.line), event.breakpoint.verified)
-        this.store.setVerified(this.verified)
+        this.view?.store.setVerified(this.verified)
     }
   }
 
@@ -302,20 +355,21 @@ export class DebugController {
 
     const scopes = frameId === undefined ? [] : await this.attempt(() => this.adapter.scopes(frameId), [])
     if (position !== this.position) return
-    this.events.emit('stopped', {
+    this.lastStop = {
       reason,
       description,
       frames,
       frameId,
       scopes,
       variables: reference => this.adapter.variables(reference),
-    })
+    }
+    this.events.emit('stopped', this.lastStop)
   }
 
   private setRunning(): void {
     if (this.state === 'running') return
     this.position++
-    this.marker.clear()
+    this.view?.marker.clear()
     this.setState('running')
     this.events.emit('continued', undefined)
   }
@@ -324,10 +378,10 @@ export class DebugController {
     if (!this.isActive) return
     this.position++
     this.isLaunched = false
-    this.marker.clear()
+    this.view?.marker.clear()
     this.verified.clear()
-    this.store.setVerified(this.verified)
-    this.editor.setReadOnly(this.wasReadOnly)
+    this.view?.store.setVerified(this.verified)
+    this.view?.editor.setReadOnly(this.wasReadOnly)
     this.setState('terminated')
     this.events.emit('terminated', undefined)
     this.onEnd?.()

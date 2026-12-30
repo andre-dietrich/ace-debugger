@@ -273,3 +273,53 @@ describe('attachDebugger', () => {
     expect(own()).toHaveLength(0)
   })
 })
+
+describe('detach and attach', () => {
+  it('keeps the session while the view moves to another editor', async () => {
+    document.body.insertAdjacentHTML('beforeend', '<div id="second"></div><div id="second-panel"></div>')
+    const second = createFakeEditor({ container: $('#second')! })
+    const handle = attach()
+    handle.breakpoints = [2]
+    await handle.start()
+    adapter.emit({ event: 'stopped', reason: 'breakpoint' })
+    await settle()
+
+    handle.detach()
+    expect(own().length).toBe(0)
+    expect(editor.getReadOnly()).toBe(false)
+    expect(editor.session.getMarkers()).toEqual({})
+    expect(handle.state).toBe('stopped')
+    expect(adapter.terminate).not.toHaveBeenCalled()
+    expect(handle.breakpoints).toEqual([2])
+    handle.breakpoints = [2, 5]
+    expect(adapter.setBreakpoints).toHaveBeenLastCalledWith([{ line: 2 }, { line: 5 }])
+
+    const stopped = vi.fn()
+    handle.on('stopped', stopped)
+    handle.attach(second, { panelContainer: $('#second-panel')! })
+    expect(second.getReadOnly()).toBe(true)
+    expect(Object.keys(second.session.drawn())).toEqual(['1', '4'])
+    expect(Object.values(second.session.getMarkers()).map(({ range }) => range.startRow)).toEqual([2])
+    expect($('#second > .acedbg-toolbar .acedbg-status')!.textContent).toBe('Stopped at line 3 in square')
+    expect(stopped).toHaveBeenCalledTimes(1)
+    await settle()
+    expect($('#second-panel')!.textContent).toContain('result')
+    await handle.next()
+    expect(adapter.next).toHaveBeenCalled()
+    expect(second.getReadOnly()).toBe(true)
+  })
+
+  it('ends the session on destroy, also without a view', async () => {
+    const handle = attach()
+    await handle.start()
+    adapter.emit({ event: 'stopped', reason: 'entry' })
+    await settle()
+    handle.detach()
+    handle.destroy()
+    await settle()
+    expect(adapter.terminate).toHaveBeenCalled()
+    expect(handle.state).toBe('terminated')
+    handle.attach(editor)
+    expect(own().length).toBe(0)
+  })
+})

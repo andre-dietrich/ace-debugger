@@ -80,7 +80,13 @@ The editor is read-only during a session.
 | `toggleBreakpoint(line?)` | default: the line of the cursor |
 | `selectFrame(id)` | |
 | `on(event, listener)` | `stateChange`, `breakpointsChange`, `stopped`, `output`; returns a function that unsubscribes |
+| `detach()` | removes everything from the editor, the program goes on |
+| `attach(editor, options?)` | shows the session in an editor again; options: `panelContainer`, `toolbarContainer`, `panel`, `toolbar`, `keyboard`, default: the last ones |
 | `destroy()` | removes everything and ends the session |
+
+`detach()` and `attach()` are for pages that rebuild their DOM, like a slide that is left and
+visited again: the program keeps running without an editor, and `attach()` shows it in the new
+one, including the stopped line and the values. `start()` needs an editor.
 
 `stopped` carries `frames`, `scopes` and a function `variables(reference)`, enough for a panel
 of your own together with `panel: false`.

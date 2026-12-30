@@ -83,17 +83,6 @@ describe('BreakpointStore', () => {
     })
   })
 
-  it('moves to the lines of the adapter and joins duplicates', () => {
-    store.set([2, 3, 8])
-    onChange.mockClear()
-    store.applyAdjustment([
-      { requested: 2, actual: 3 },
-      { requested: 3, actual: 3 },
-    ])
-    expect(onChange.mock.calls).toEqual([[[3, 8]]])
-    expect(Object.keys(editor.session.drawn())).toEqual(['3', '8'])
-  })
-
   it('keeps the breakpoints of every session', () => {
     const [first, second] = [editor.session, createFakeSession()]
     store.set([2])
