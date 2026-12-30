@@ -109,8 +109,16 @@ createDapAdapter({
 })
 ```
 
-`uploadAndCompile`, `exec`, `stdin` and `stop` stand for the CodeRunner client. The files get their
-names from `files` of `attachDebugger`, the same names as in `data`. To be checked there:
+`uploadAndCompile`, `exec`, `stdin` and `stop` stand for the CodeRunner client. In a LiaScript
+course the script of the code block attaches the adapter to the editors of the block with the
+names of the `data` files, in the order of `@input(0)`, `@input(1)`, …; the output goes into
+the terminal:
+
+```js
+send.debug(["main.c", "util.c"], adapter)
+```
+
+To be checked there:
 
 - The CodeRunner starts programs in a terminal (pexpect), which changes line ends and
   cuts long lines. `stty raw -echo` is meant to turn this off.
